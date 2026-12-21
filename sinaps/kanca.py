@@ -1,0 +1,126 @@
+"""İstemcinin belirli anlarda çağırdığı uçlar.
+
+Kanca yardımcıdır: ne olursa olsun asistanın işini durdurmaz, hatasını yalnız stderr'e yazar.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+
+from . import esitle
+from .belge import BAG_TURLERI
+from .depo import Depo
+from .dil import kisalt, sozcukler
+from .indeks import KAYIT_TURLERI, Indeks
+from .oturum import TASLAK, Oturum, acilis, kapat
+
+ILK_ILETIDE, SONRAKI_ILETIDE, KOMSU = 4, 2, 2
+# Zayıf eşleşme gösterilmez. Kanıt iki türlü yeterli sayılır: iki sözcük kaydın başlığında ya da anahtarlarında
+# geçer ve iletinin en az %35'ini karşılar; ya da üç sözcük tutar, biri başlıktadır ve pay %30'dur (uzun sorular).
+# Değerler gerçek kasada seçildi; pay kasanın boyundan bağımsızdır.
+YETERLI = ((2, 2, 0.35), (3, 1, 0.30))  # (tutan, başlıkta, kapsam)
+_OTOMATIK = ("[SYSTEM NOTIFICATION", "<task-notification", "<side-sessions-event", "<ci-monitor-event", "Tool loaded.")
+
+
+def ilgililer(depo: Depo, o: Oturum, ileti: str) -> str:
+    """İletiyle ilgili kayıtlar ve onlara bağlı olanlar. Emin değilse boş döner; alakasız kayıt zarardır."""
+    butce = depo.ayar["butce"]
+    kalan = min(butce["ilgili"], butce["oturum"] - o.veri.get("eklenenKarakter", 0))
+    if len(sozcukler(ileti)) < 2 or ileti.lstrip().startswith(_OTOMATIK) or kalan < 200:
+        return ""
+    verilen: list[str] = o.veri.setdefault("eklenenler", [])
+    en_cok = SONRAKI_ILETIDE if verilen else ILK_ILETIDE
+    satirlar: list[str] = []
+
+    def ekle(kimlik: str, satir: str) -> bool:
+        nonlocal kalan
+        if kimlik in verilen or len(satir) + 1 > kalan:
+            return False
+        kalan -= len(satir) + 1
+        satirlar.append(satir)
+        verilen.append(kimlik)
+        return True
+
+    with Indeks(depo) as ind:
+        bulunan = [k for k in ind.ara(ileti, 8, turler=(*KAYIT_TURLERI, "not"), proje=o.proje) if guclu(k)]
+        secilen = [k for k in bulunan if k["puan"] >= bulunan[0]["puan"] * 0.65][:en_cok]
+        for k in secilen:
+            if ekle(k["kimlik"], f"- [{k['tur']}] {kisalt(k['baslik'], 220)} — {kisalt(k['ozet'], 150)} ({k['yol']})"):
+                for b in ind.komsular(k)[:KOMSU]:
+                    ekle(b["kimlik"], f"  ↳ {iliski_adi(b)} [{b['tur']}] {kisalt(b['baslik'], 130)} ({b['kimlik']})")
+    if not satirlar:
+        return ""
+    metin = "sinaps: iletiyle ilgili olabilecek kayıtlar (ayrıntı için dosyayı oku):\n" + "\n".join(satirlar)
+    o.veri["eklenenKarakter"] = o.veri.get("eklenenKarakter", 0) + len(metin)
+    return metin
+
+
+def guclu(k: dict) -> bool:
+    return any(k["tutan"] >= t and k["baslikta"] >= b and k["kapsam"] >= p for t, b, p in YETERLI)
+
+
+def iliski_adi(b: dict) -> str:
+    ad = BAG_TURLERI.get(b["iliski"], "bağlı")
+    return f"{ad} ({kisalt(b['aciklama'], 60)})" if b["aciklama"] else ad
+
+
+def _basla(depo: Depo, g: dict, istemci: str) -> str:
+    uyari = ""
+    if depo.ayar["esitleme"]:
+        s = esitle.esitle(depo, "cek", sure=8)
+        uyari = "" if s["durum"] in ("tamam", "uzak-yok") else f"Eşitleme: {s['mesaj']}"
+        depo.ayari_yukle()
+    o = Oturum.ac(depo, g.get("cwd") or ".", istemci, g.get("session_id"), g.get("transcript_path"))
+    return _ekle("SessionStart", acilis(depo, o, uyari))
+
+
+def _ileti(depo: Depo, o: Oturum, g: dict) -> str | None:
+    metin = ilgililer(depo, o, str(g.get("prompt") or ""))
+    if not metin:
+        return None
+    o.sakla()
+    return _ekle("UserPromptSubmit", metin)
+
+
+def _dur(depo: Depo, o: Oturum, g: dict) -> str | None:
+    """Çok dosya değişmiş ama kayıt yazılmamışsa oturumda bir kez hatırlatır."""
+    h = depo.ayar["hatirlatma"]
+    if g.get("stop_hook_active") or o.veri.get("hatirlatildi") or not h["durdurmaEngeli"] or o.kaydi_var():
+        return None
+    sayi = len(o.degisenler(hizli=True))
+    if sayi < h["dosyaEsigi"]:
+        return None
+    o.veri["hatirlatildi"] = True
+    o.sakla()
+    return json.dumps({"decision": "block", "reason": (
+        f"sinaps: {sayi} dosya değişti, bu oturumun kaydı yok. `kapat` aracını {o.kimlik} kimliğiyle çağırıp ne yapıldığını, "
+        "kararları nedenleriyle, dersleri ve sıradaki işi yaz; sonra bitir."
+    )}, ensure_ascii=False)
+
+
+def _bitir(depo: Depo, o: Oturum, g: dict) -> None:
+    try:
+        if not o.kaydi_var() and (degisen := o.degisenler()):
+            ek = f" ve {len(degisen) - 20} dosya daha" if len(degisen) > 20 else ""
+            kapat(depo, o.kimlik, f"{TASLAK} asistan kayıt bırakmadı. Değişenler: {', '.join(degisen[:20])}{ek}", "—", taslak=True)
+    finally:
+        if depo.ayar["esitleme"]:
+            esitle.arka_planda(depo)
+
+
+def _ekle(olay: str, metin: str) -> str:
+    return json.dumps({"hookSpecificOutput": {"hookEventName": olay, "additionalContext": metin}}, ensure_ascii=False)
+
+
+def calistir(olay: str, girdi: dict, kasa: str, istemci: str = "claude-code") -> str | None:
+    """İstemciye verilecek JSON ya da söyleyecek bir şey yoksa None."""
+    try:
+        depo = Depo(kasa)
+        if olay == "oturum-basi":
+            return _basla(depo, girdi, istemci)
+        o = Oturum.istemciden(depo, str(girdi.get("session_id") or ""))
+        return {"mesaj": _ileti, "dur": _dur, "oturum-sonu": _bitir}[olay](depo, o, girdi) if o else None
+    except Exception as h:  # noqa: BLE001 — kanca asistanı asla bozmaz
+        print(f"sinaps kanca {olay}: {h}", file=sys.stderr)
+        return None

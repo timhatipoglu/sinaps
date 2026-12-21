@@ -1,0 +1,78 @@
+# Sinaps
+
+Yapay zekâ asistanları için ortak, yerel hafıza. Kullandığın bütün asistanlar aynı kasayı okur ve yazar; biri kaldığı yeri bırakır, öteki oradan devam eder.
+
+Kasa düz Markdown dosyalarından oluşan bir git deposudur. Obsidian ile açılır, elle düzenlenir, başka bir araca gerek duymadan okunur.
+
+## Ne yapar
+
+- **Neden'i saklar.** Her karar ve ders gerekçesiyle yazılır; gerekçesiz kayıt kabul edilmez.
+- **Kayıtları bağlar.** `dayanır`, `geliştirir`, `çelişir`, `ilgili`: her bağın bir türü ve bir cümlelik nedeni vardır. Bir kayıt bulunduğunda bağlı oldukları da gelir.
+- **Haritayı gösterir.** `harita` komutu bütün kayıtları ve bağları gezilebilir tek bir HTML sayfasına çizer. Yazılmış bağlar ile sözcük benzerliğinden gelen öneriler ayrı görünür.
+- **Bağlamı şişirmez.** Eski kayıt silinmez ama asistana da yığılmaz: açılış paketi en çok 3.000, tek ileti en çok 1.300, bütün oturum en çok 12.000 karakter ekler. İletiyle ilgili kayıt yoksa susar. Geçersiz kılınan kayıt kasada kalır, asistana yenisi gider.
+
+## Gerekenler
+
+Python 3.11+ ve git. Başka paket yoktur.
+
+## Kurulum
+
+```bash
+python3 sinaps.py kur --kasa ~/beyin --dene
+```
+
+`--dene` hiçbir şey yazmadan yapılacakları listeler. Listeyi uygun bulursan aynı komutu `--dene` olmadan çalıştır. Değiştirilen her ayar dosyasının yedeği yanına alınır; `python3 sinaps.py kaldir` ayarları temizler, kasaya dokunmaz.
+
+## Birden çok bilgisayar
+
+Program ile hafıza ayrı yerlerde durur. Bu depo yalnız programdır; kayıtların kasada, kendi **özel** git deponda yaşar. Kasanı herkese açık bir depoya koyma.
+
+İlk bilgisayarda kasayı özel depoya bağla:
+
+```bash
+python3 sinaps.py kur --kasa ~/beyin --uzak <özel-depo-adresi>
+python3 sinaps.py esitle --kasa ~/beyin
+```
+
+Öteki bilgisayarda aynı kurulum komutunu çalıştır. Kasa klasörü yoksa bütün kayıtlar uzak depodan indirilir, hafıza sıfırdan başlamaz. Windows'ta `python3` yerine `py` yazılır.
+
+Sonrası kendiliğinden yürür: oturum açılırken öteki bilgisayarda yazılanlar alınır, oturum kapanırken bu bilgisayarda yazılanlar gönderilir. İki bilgisayar aynı anda yazabilir; aynı satır iki yerde değişmişse Sinaps birleştirmeyi geri alır ve sana söyler.
+
+`kisisel/` klasörü ve arama indeksi gönderilmez. İndeks her bilgisayarda yeniden kurulur.
+
+## Komutlar
+
+| Komut | İş |
+|---|---|
+| `ara "sorgu"` | Kayıtlarda arar |
+| `karar`, `ders` | Gerekçeli kayıt yazar |
+| `bagla` | İki kaydı türü ve nedeniyle bağlar |
+| `gecersiz` | Eskiyen kaydı işaretler |
+| `harita --ac` | Zihin haritasını çizer ve açar |
+| `saglik` | Kasanın durumunu ölçer |
+| `esitle` | Kasayı git uzak deposuyla eşitler |
+
+Seçenekler için `python3 sinaps.py <komut> --help`.
+
+## Güvenlik ve gizlilik
+
+- Sinaps'ın kendisi hiçbir sunucuya bağlanmaz, model çağırmaz, ölçüm göndermez. Tek ağ işlemi, sen bir uzak depo tanımlarsan çalışan `git` eşitlemesidir.
+- Asistana verilen kayıtlar asistanın kendi bağlamına girer. Asistanın bulutta çalışıyorsa bu metin o sağlayıcıya gider. Kurum içi veride kurum içi model kullan.
+- API anahtarı, parola ve özel anahtar içeren kayıt reddedilir. T.C. kimlik no, IBAN ve kart numarası sağlama hesabıyla tanınır ve reddedilir; telefon ve e-posta uyarı verir. Aynı denetim eşitlemeden önce yeniden yapılır. Denetim kalıplara dayanır, her sızıntıyı yakalayacağı garanti edilmez.
+- `kisisel/` klasörü aranmaz, asistana verilmez, git'e girmez.
+- Kasa dışına yazılamaz; kasa içindeki kısayollar (sembolik bağ) izlenmez.
+- Kasa şifrelenmez. Disk şifrelemesi ve dosya izinleri işletim sisteminin işidir.
+
+## Sınırlar
+
+Arama sözcük temellidir: ekleri ve küçük yazım hatalarını yakalar, hiç ortak sözcüğü olmayan eş anlamlıyı yakalamaz. Bu yüzden her kayda farklı söyleyişlerden anahtar sözcükler yazılır.
+
+## Geliştirme
+
+```bash
+python3 -m unittest discover -s tests -t .
+```
+
+## Lisans
+
+Apache-2.0. Ayrıntı: [LICENSE](LICENSE).
