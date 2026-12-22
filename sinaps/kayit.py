@@ -45,7 +45,7 @@ def yaz(
         ayni = next((k for k in ind.hepsi(tur, proje=proje, gecerli=True) if katla(k["baslik"]) == katla(baslik)), None)
         if ayni:
             return {"kimlik": ayni["kimlik"], "dosya": ayni["yol"], "yeni": False, "not": "Bu başlıkla geçerli bir kayıt zaten var."}
-        eskiler = [_bul(ind, k, (tur,)) for k in yerini_aldigi or []]
+        eskiler = [bul(ind, k, (tur,)) for k in yerini_aldigi or []]
         bag_satirlari = [_bag_hazirla(ind, b) for b in baglar or []]
 
         bugun = depo.simdi().strftime("%Y-%m-%d")
@@ -99,8 +99,8 @@ def proje_belgesi(proje: str, gun: str) -> Belge:
 def gecersiz(depo: Depo, eski: str, yeni: str | None = None, neden: str = "") -> dict:
     """Kaydı emekliye ayırır: dosya kalır, aramadan ve açılış paketinden düşer."""
     with Indeks(depo) as ind:
-        e = _bul(ind, eski)
-        y = _bul(ind, yeni) if yeni else None
+        e = bul(ind, eski)
+        y = bul(ind, yeni) if yeni else None
     if y and y["kimlik"] == e["kimlik"]:
         raise KayitHatasi("Bir kayıt kendi yerini alamaz.")
     if not y and len(tek_satir(neden)) < 10:
@@ -115,7 +115,7 @@ def gecersiz(depo: Depo, eski: str, yeni: str | None = None, neden: str = "") ->
 def bagla(depo: Depo, kaynak: str, hedef: str, tur: str, neden: str) -> dict:
     """İki kaydı nedeniyle bağlar. Bağ kaynağın dosyasında durur, iki yönden de izlenir."""
     with Indeks(depo) as ind:
-        k = _bul(ind, kaynak)
+        k = bul(ind, kaynak)
         satir = _bag_hazirla(ind, {"kimlik": hedef, "tur": tur, "neden": neden}, k["kimlik"])
     b = depo.oku(k["yol"])
     yeni_hedef = satir.split("[[")[1].split("]]")[0]
@@ -125,7 +125,7 @@ def bagla(depo: Depo, kaynak: str, hedef: str, tur: str, neden: str) -> dict:
     return {"kaynak": k["kimlik"], "hedef": yeni_hedef, "tur": tur, "commit": sha}
 
 
-def _bul(ind: Indeks, kimlik: str, turler: tuple[str, ...] = KAYIT_TURLERI) -> dict:
+def bul(ind: Indeks, kimlik: str, turler: tuple[str, ...] = KAYIT_TURLERI) -> dict:
     k = ind.bul(str(kimlik))
     if not k or k["tur"] not in turler:
         raise KayitHatasi(f"Böyle bir kayıt yok: {kisalt(str(kimlik), 90)}. Kimliği `ara` sonucundan al.")
@@ -139,7 +139,7 @@ def _bag_hazirla(ind: Indeks, bag: dict, kaynak: str = "") -> str:
         raise KayitHatasi(f"Bilinmeyen bağ türü: {tur}. Seçenekler: {', '.join(BAG_TURLERI)}")
     if len(neden) < 8:
         raise KayitHatasi("Bağın nedenini yaz: bu iki kayıt neden birlikte okunmalı?")
-    hedef = _bul(ind, bag.get("kimlik") or "")["kimlik"]
+    hedef = bul(ind, bag.get("kimlik") or "")["kimlik"]
     if hedef == kaynak:
         raise KayitHatasi("Bir kayıt kendine bağlanamaz.")
     return bag_satiri(tur, hedef, neden)

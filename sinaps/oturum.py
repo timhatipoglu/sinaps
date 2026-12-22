@@ -17,10 +17,13 @@ from . import kayit
 from .belge import Belge
 from .depo import Depo, degistir
 from .dil import dosya_adi, katla, kisalt, tek_satir
+from .gizlilik import GizliVeri, denetle
 from .indeks import Indeks
 from .surum import Repo, repo_kimligi
 
 TASLAK = "Otomatik taslak:"
+OTOMATIK = ("[SYSTEM NOTIFICATION", "<task-notification", "<side-sessions-event", "<ci-monitor-event", "Tool loaded.")  # kullanıcı yazmadı
+DOKUM_SONU = 8 << 20  # dökümün okunan son bölümü, bayt
 SIRADA_EN_COK = 5  # aynı projede paralel çalışan oturumların sıradaki işleri
 _ARAC_KLASORLERI = (".claude/", ".codex/", ".cursor/", ".sinaps/", ".git/")
 
@@ -80,6 +83,15 @@ class Oturum:
 
     def sakla(self) -> None:
         degistir(self.depo.yerel("oturumlar", f"{self.kimlik}.json"), json.dumps(self.veri, ensure_ascii=False), 0o600)
+
+    def surdur(self, dokum: str | None, *, sikisti: bool) -> None:
+        """Aynı sohbet sürüyor: kimlik ve başlangıç korunur. Sohbet özetlendiyse eklenmiş kayıtlar unutulmuştur, yeniden gelebilir."""
+        self.veri["dokum"] = dokum or self.veri.get("dokum")
+        if sikisti:
+            self.veri.update(eklenenler=[], eklenenKarakter=0)
+        else:
+            self.veri.pop("sikisma", None)
+        self.sakla()
 
     def kayit_yolu(self) -> str:
         b = datetime.fromisoformat(self.veri["baslangic"])
@@ -142,6 +154,42 @@ def _dokumden(dokum: str | None, klasor: str, bas: float) -> list[str] | None:
     return sorted(f for f in bulunan if not f.startswith(_ARAC_KLASORLERI))
 
 
+def son_istekler(dokum: str | None, kural: dict, n: int = 3) -> list[str]:
+    """Kullanıcının dökümdeki son iletileri, eskiden yeniye. Gizli veri içeren atlanır."""
+    if not dokum:
+        return []
+    bulunan: list[str] = []
+    try:
+        with open(dokum, "rb") as d:
+            d.seek(max(0, d.seek(0, 2) - DOKUM_SONU))
+            satirlar = d.readlines()
+    except OSError:
+        return []
+    for satir in reversed(satirlar):
+        if b'"user"' not in satir:
+            continue
+        try:
+            v = json.loads(satir)
+            icerik = v["message"]["content"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        if v.get("type") != "user" or any(v.get(a) for a in ("isMeta", "isCompactSummary", "isSidechain")):
+            continue
+        if isinstance(icerik, list):
+            icerik = " ".join(str(p.get("text") or "") for p in icerik if isinstance(p, dict) and p.get("type") == "text")
+        metin = tek_satir(re.sub(r"<([\w-]+)[^>]*>.*?</\1>", " ", str(icerik), flags=re.S))  # araçların araya eklediği bloklar
+        if not metin or metin.startswith(OTOMATIK) or metin in bulunan:
+            continue
+        try:
+            denetle(metin, kural)
+        except GizliVeri:
+            continue
+        bulunan.append(kisalt(metin, 220))
+        if len(bulunan) == n:
+            break
+    return bulunan[::-1]
+
+
 def makine() -> str:
     ad = os.environ.get("SINAPS_MAKINE") or platform.node().split(".")[0]
     return platform.system() if not ad or ad.isdigit() else ad  # ad yerine IP dönebiliyor
@@ -201,6 +249,15 @@ def acilis(depo: Depo, o: Oturum, uyari: str = "") -> str:
             bolumler.append("\n\n".join(x for x in p if x))
         else:
             bolumler.append("## Proje yok\n\nBu klasör bir git reposu değil; yalnız genel kayıtlar geçerli.")
+        if s := o.veri.get("sikisma"):
+            p = ["## Sohbet özetlenmeden önce"]
+            if s["istekler"]:
+                p.append("Kullanıcının son istekleri:\n" + "\n".join(f"- {i}" for i in s["istekler"]))
+            if s["degisen"]:
+                p.append(f"Bu oturumda değişen {len(s['degisen'])} dosya: " + kisalt(", ".join(s["degisen"]), 300))
+            if not o.kaydi_var():
+                p.append(f"Bu oturumun kaydı yok. Kararlar unutulmadan `kapat` çağır (kimlik {o.kimlik}); iş sürerken de çağrılabilir.")
+            bolumler.append("\n\n".join(p))
         if depo.salt_okunur:
             uyarilar.append("Kasa daha yeni bir Sinaps sürümüyle yazılmış; bu sürüm yalnız okur.")
         hafiza = depo.oku(depo.yeri("hafiza")) if depo.var(depo.yeri("hafiza")) else None
@@ -247,6 +304,9 @@ def kapat(
     yazilan: dict[str, str] = o.veri.setdefault("yazilanKayitlar", {})
     satirlar: dict[str, list[str]] = {"karar": [], "ders": []}
     yakinlar = []
+    with Indeks(depo) as ind:  # geri alınmış kayıt yeniden yazılabilsin
+        for a in [a for a, kimlik_ in yazilan.items() if not ind.bul(kimlik_)]:
+            del yazilan[a]
     for tur, liste, alan in (("karar", kararlar, "neden"), ("ders", dersler, "baglam")):
         for k in liste or []:
             baslik, gerekce = tek_satir(k.get(tur) or ""), str(k.get(alan) or "")

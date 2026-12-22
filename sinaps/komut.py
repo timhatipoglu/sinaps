@@ -42,14 +42,17 @@ def _ayristirici() -> argparse.ArgumentParser:
     ekle("esitle", "uzak repoyla eşitle", ("--yon", {"choices": ["cek", "gonder", "ikisi"], "default": "ikisi"}))
     ekle("harita", "bağları gezilebilir haritada göster", ("--cikti", {"help": "HTML dosyasının yeri"}), ("--ac", {**acik, "help": "tarayıcıda aç"}))
     ekle("saglik", "hafızanın durumunu ölç")
+    ekle("denetle", "çelişen, tekrarlanan ve eskiyen kayıtları bul", ("--cwd", {"default": os.getcwd()}), ("--hepsi", {**acik, "help": "yalnız bu proje değil, bütün kasa"}),
+         ("--dogrulanan", {"default": "", "help": "hâlâ doğru olan kayıtlar, virgülle ayır"}), ("-n", {"type": int, "default": 5}))
+    ekle("geri-al", "bir yazmayı geri al; commit verilmezse son yazmaları listele", ("commit", {"nargs": "?"}))
     ekle("ozet", "klasör özetlerini yenile")
     ekle("mcp", "MCP sunucusu")
-    ekle("kanca", "istemci kancası", ("olay", {"choices": ["oturum-basi", "mesaj", "dur", "oturum-sonu"]}), ("--istemci", {"default": "claude-code"}))
+    ekle("kanca", "istemci kancası", ("olay", {"choices": ["oturum-basi", "mesaj", "dur", "sikisma", "oturum-sonu"]}), ("--istemci", {"default": "claude-code"}))
     return p
 
 
 def _isle(a: argparse.Namespace):
-    from . import esitle, harita, kayit, kurulum, mcp, oturum, saglik
+    from . import denetim, esitle, geri, harita, kayit, kurulum, mcp, oturum, saglik
     from .depo import Depo
 
     if a.komut in ("kur", "kaldir"):
@@ -80,6 +83,14 @@ def _isle(a: argparse.Namespace):
             return f"Harita: {yol}"
         case "saglik":
             return saglik.olc(depo)
+        case "denetle":
+            if a.dogrulanan:
+                return denetim.dogrula(depo, _virgullu(a.dogrulanan))
+            return denetim.denetle(depo, a.cwd, None if a.hepsi else oturum.projeyi_bul(depo, a.cwd)[0], a.n)
+        case "geri-al":
+            if a.commit:
+                return geri.geri_al(depo, a.commit)
+            return "\n".join(f"{y['commit']}  {y['zaman']}  {y['is']}" for y in geri.yazilanlar(depo)) or "Geri alınacak yazma yok."
         case "ozet":
             with depo.sira():
                 degisen = depo.ozetle()

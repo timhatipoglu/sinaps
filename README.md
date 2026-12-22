@@ -10,6 +10,9 @@ Kasa düz Markdown dosyalarından oluşan bir git deposudur. Obsidian ile açıl
 - **Kayıtları bağlar.** `dayanır`, `geliştirir`, `çelişir`, `ilgili`: her bağın bir türü ve bir cümlelik nedeni vardır. Bir kayıt bulunduğunda bağlı oldukları da gelir.
 - **Haritayı gösterir.** `harita` komutu bütün kayıtları ve bağları gezilebilir tek bir HTML sayfasına çizer. Yazılmış bağlar ile sözcük benzerliğinden gelen öneriler ayrı görünür.
 - **Bağlamı şişirmez.** Eski kayıt silinmez ama asistana da yığılmaz: açılış paketi en çok 3.000, tek ileti en çok 1.300, bütün oturum en çok 12.000 karakter ekler. İletiyle ilgili kayıt yoksa susar. Geçersiz kılınan kayıt kasada kalır, asistana yenisi gider.
+- **Uzun sohbette kopmaz.** Asistan sohbeti özetlemeden hemen önce son isteklerin ve değişen dosyalar kaydedilir, özetten sonra geri verilir. İsteklerin metni yalnız o bilgisayarda kalır.
+- **Kendini sorgulatır.** `denetle` çelişen, tekrarlanan, dayanağı ya da dosyası kalmamış ve uzun süredir doğrulanmamış kayıtları listeler. Hiçbirini kendiliğinden değiştirmez.
+- **Yanlışı geri alır.** `geri-al` bir yazmayı eski hâline döndürür. Belge sonradan değişmişse dokunmaz ve nedenini söyler.
 
 ## Gerekenler
 
@@ -48,6 +51,8 @@ Sonrası kendiliğinden yürür: oturum açılırken öteki bilgisayarda yazıla
 | `karar`, `ders` | Gerekçeli kayıt yazar |
 | `bagla` | İki kaydı türü ve nedeniyle bağlar |
 | `gecersiz` | Eskiyen kaydı işaretler |
+| `denetle` | Şüpheli kayıtları listeler; `--dogrulanan` hâlâ doğru olanı işaretler |
+| `geri-al` | Son yazmaları listeler, commit verilirse onu geri alır |
 | `harita --ac` | Zihin haritasını çizer ve açar |
 | `saglik` | Kasanın durumunu ölçer |
 | `esitle` | Kasayı git uzak deposuyla eşitler |
@@ -61,6 +66,7 @@ Seçenekler için `python3 sinaps.py <komut> --help`.
 - API anahtarı, parola ve özel anahtar içeren kayıt reddedilir. T.C. kimlik no, IBAN ve kart numarası sağlama hesabıyla tanınır ve reddedilir; telefon ve e-posta uyarı verir. Aynı denetim eşitlemeden önce yeniden yapılır. Denetim kalıplara dayanır, her sızıntıyı yakalayacağı garanti edilmez.
 - `kisisel/` klasörü aranmaz, asistana verilmez, git'e girmez.
 - Kasa dışına yazılamaz; kasa içindeki kısayollar (sembolik bağ) izlenmez.
+- Geri alınan ya da geçersiz sayılan kayıt git geçmişinde kalır. Kasaya yanlışlıkla gizli bilgi girdiyse o bilgiyi değiştir, geri almak yetmez.
 - Kasa şifrelenmez. Disk şifrelemesi ve dosya izinleri işletim sisteminin işidir.
 
 ## Sınırlar

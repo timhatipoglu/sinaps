@@ -177,3 +177,85 @@ class Kancalar(Zemin):
         once = git(self.depo.kok, "rev-parse", "HEAD")
         self.kanca("oturum-sonu", **self.g)
         self.assertEqual(git(self.depo.kok, "rev-parse", "HEAD"), once)
+
+
+class Sikisma(Zemin):
+    def setUp(self):
+        super().setUp()
+        self.r = self.calisma()
+        self.dokum = self.yer / "dokum.jsonl"
+        self.g = {"session_id": "s1", "cwd": str(self.r), "transcript_path": str(self.dokum)}
+        self.dokum.write_text("")
+        self.kimlik = self.eklenen("oturum-basi", **self.g).split("oturum ")[1].split()[0]
+        time.sleep(0.02)
+
+    def konus(self, *iletiler, **ek):
+        with open(self.dokum, "a") as d:
+            for i in iletiler:
+                d.write(json.dumps({"type": "user", "message": {"role": "user", "content": i}, **ek}) + "\n")
+
+    def degistir(self, ad):
+        with open(self.dokum, "a") as d:
+            icerik = [{"type": "tool_use", "name": "Edit", "input": {"file_path": str(self.r / ad)}}]
+            d.write(json.dumps({"type": "assistant", "timestamp": datetime.now(timezone.utc).isoformat(), "message": {"content": icerik}}) + "\n")
+
+    def test_istekler_ve_dosyalar_ozetten_sonra_gelir(self):
+        self.konus("en eski istek burada", "faturayı sayaçtan hesapla", "<sistem-notu>gizli araç metni</sistem-notu>", [{"type": "tool_result", "content": "çıktı"}])
+        self.konus("özetin kendisi", isCompactSummary=True)
+        self.konus([{"type": "text", "text": "şimdi raporu düzelt"}], "Tool loaded.", "son olarak testleri koş")
+        self.degistir("ana.py")
+        self.assertIsNone(self.kanca("sikisma", **self.g))
+        p = self.eklenen("oturum-basi", **self.g, source="compact")
+        self.assertIn(f"oturum {self.kimlik}", p)
+        self.assertIn("- faturayı sayaçtan hesapla\n- şimdi raporu düzelt\n- son olarak testleri koş", p)
+        self.assertIn("ana.py", p)
+        self.assertIn("Bu oturumun kaydı yok", p)
+        for yok in ("en eski", "gizli araç", "özetin kendisi", "Tool loaded"):
+            self.assertNotIn(yok, p)
+
+    def test_taslak_yazilir_istekler_kasaya_girmez(self):
+        self.konus("bu cümle yalnız bu makinede kalır")
+        self.degistir("ana.py")
+        self.kanca("sikisma", **self.g)
+        yol = Oturum.bul(self.depo, self.kimlik).kayit_yolu()
+        self.assertIn("ana.py", self.dosya(yol))
+        self.assertNotIn("bu cümle", git(self.depo.kok, "log", "-p"))
+        kapat(self.depo, self.kimlik, ANLATIM, "devam")
+        self.degistir("yeni.py")
+        self.kanca("sikisma", **self.g)
+        self.assertIn(ANLATIM, self.dosya(yol))  # asıl kaydın üstüne taslak yazılmaz
+        self.assertNotIn("kaydı yok", self.eklenen("oturum-basi", **self.g, source="compact"))
+
+    def test_baska_oturumun_dosyasi_yazilmaz(self):
+        self.konus("yalnız soru sordum")
+        (self.r / "baskasinin.py").write_text("x")
+        self.kanca("sikisma", **self.g)
+        self.assertEqual(Oturum.bul(self.depo, self.kimlik).veri["sikisma"]["degisen"], [])
+        self.assertFalse(self.depo.var(Oturum.bul(self.depo, self.kimlik).kayit_yolu()))
+
+    def test_gizli_veri_iceren_istek_tutulmaz(self):
+        self.konus("anahtarım bu: sk-" + "aB3dE5fG7hJ9kL1m" * 3, "raporu düzelt")
+        self.kanca("sikisma", **self.g)
+        self.assertEqual(Oturum.bul(self.depo, self.kimlik).veri["sikisma"]["istekler"], ["raporu düzelt"])
+
+    def test_dokum_okunamazsa_susar(self):
+        self.dokum.write_bytes(b'{"type":"user", bozuk\n\xff\xfe"user"\n[1,"user"]\n')
+        self.kanca("sikisma", **self.g)
+        self.assertEqual(Oturum.bul(self.depo, self.kimlik).veri["sikisma"], {"istekler": [], "degisen": []})
+        self.kanca("sikisma", session_id="s1", transcript_path=str(self.yer / "yok"))
+
+    def test_ozetten_sonra_kayitlar_yeniden_gelebilir(self):
+        self.yaz()
+        soru = {**self.g, "prompt": "fatura sayaç kaydından mı hesaplanacaktı"}
+        self.assertTrue(self.eklenen("mesaj", **soru))
+        self.eklenen("oturum-basi", **self.g, source="resume")
+        self.assertFalse(self.eklenen("mesaj", **soru))
+        self.eklenen("oturum-basi", **self.g, source="compact")
+        self.assertTrue(self.eklenen("mesaj", **soru))
+
+    def test_butce_ve_baska_klasor(self):
+        self.konus(*("çok uzun istek " * 60 + str(i) for i in range(3)))
+        self.kanca("sikisma", **self.g)
+        self.assertLessEqual(len(self.eklenen("oturum-basi", **self.g, source="compact")), self.depo.ayar["butce"]["acilis"])
+        baska = self.eklenen("oturum-basi", session_id="s1", cwd=str(self.calisma("baska")), source="resume")
+        self.assertNotIn(self.kimlik, baska)

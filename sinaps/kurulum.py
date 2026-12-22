@@ -22,7 +22,8 @@ YEDEK = ".sinaps-yedek"
 BETIK = Path(__file__).resolve().parents[1] / "sinaps.py"
 ISTEMCILER = ("claude", "codex", "cursor")
 # İstemcinin olayı → (sinaps olayı, saniye olarak süre sınırı)
-KANCALAR = {"SessionStart": ("oturum-basi", 20), "UserPromptSubmit": ("mesaj", 10), "Stop": ("dur", 10), "SessionEnd": ("oturum-sonu", 20)}
+KANCALAR = {"SessionStart": ("oturum-basi", 20), "UserPromptSubmit": ("mesaj", 10), "Stop": ("dur", 10),
+            "PreCompact": ("sikisma", 20), "SessionEnd": ("oturum-sonu", 20)}
 
 KURALLAR = """---
 title: Sinaps kuralları
@@ -42,6 +43,7 @@ ya da `sinaps harita` ile görebilirsin.
 - Karar alındığında nedenini de yaz. Eskisinin yerine geçiyorsa `gecersiz_kilar` ver.
 - İki kayıt birlikte okunmalıysa `bagla` ve nedenini söyle. Sırf aynı konudalar diye bağlama.
 - İşin sonunda `kapat`.
+- Yanlış yazdığını `geri_al`. Kullanıcı hafızayı denetlemeni isterse `denetle`; bulguyu okumadan kayıt değiştirme.
 - Parola, anahtar ve kişisel veri yazma; motor zaten çoğunu geri çevirir.
 - Karar, ders ve oturum dosyalarını araçlarla değiştir. `kisisel/` klasörü kullanıcınındır.
 

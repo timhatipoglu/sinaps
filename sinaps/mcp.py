@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
-from . import __version__, esitle, kayit
+from . import __version__, denetim, esitle, geri, kayit
 from .belge import BAG_TURLERI
 from .depo import Depo
 from .dil import kisalt
@@ -70,6 +70,11 @@ ARACLAR = [
      "inputSchema": _nesne({"kaynak": _metin("Kayıt kimliği"), "hedef": _metin("Kayıt kimliği"), "tur": _BAG_TURU, "neden": _metin("Neden birlikte okunmalı?")}, "kaynak", "hedef", "tur", "neden")},
     {"name": "gecersiz", "description": "Eskiyen kaydı geçersiz sayar; dosya silinmez.",
      "inputSchema": _nesne({"eski": _metin("Kayıt kimliği"), "yeni": _metin("Yerini alan kaydın kimliği"), "neden": _metin("Yerini alan yoksa zorunlu")}, "eski")},
+    {"name": "geri_al", "description": "Yanlış yazılan kaydı geri alır. `commit` verilmezse son yazmaları listeler. Eskiyen kayıt için `gecersiz` kullan.",
+     "inputSchema": _nesne({"commit": _metin("Yazma aracının yanıtındaki commit")})},
+    {"name": "denetle", "description": "Çelişen, tekrarlanan, dayanağı ya da dosyası kalmamış, uzun süredir doğrulanmamış kayıtları listeler. Kullanıcı istediğinde çağır.",
+     "inputSchema": _nesne({"cwd": _metin("Çalışma klasörü; verilmezse bütün kasa"), "n": {"type": "integer", "minimum": 1, "maximum": 20},
+                            "dogrulanan": _liste(_metin(), "Okuyup hâlâ doğru bulduğun kayıtların kimlikleri; verilirse yalnız bunlar işaretlenir")})},
     {"name": "kapat", "description": "Oturumu kaydeder: yapılan, kararlar, dersler, sıradaki iş. Yeniden çağrılırsa aynı kaydı günceller.",
      "inputSchema": _nesne({
          "kimlik": _metin("Oturum kimliği"), "yapilan": _metin("Konuyu bilmeyen birinin anlayacağı özet; önemli dosyaların adıyla"),
@@ -117,6 +122,12 @@ def _kaydet(tur: str):
     return is_
 
 
+def _denetle(depo: Depo, g: dict) -> dict:
+    if g.get("dogrulanan"):
+        return denetim.dogrula(depo, g["dogrulanan"])
+    return denetim.denetle(depo, g.get("cwd"), projeyi_bul(depo, g["cwd"])[0] if g.get("cwd") else None, min(int(g.get("n") or 5), 20))
+
+
 def _kapat(depo: Depo, g: dict) -> dict:
     sonuc = kapat(depo, g["kimlik"], g["yapilan"], g["siradaki"], **{a: g[a] for a in ("durum", "takilan", "kararlar", "dersler") if g.get(a)})
     if depo.ayar["esitleme"]:
@@ -125,7 +136,8 @@ def _kapat(depo: Depo, g: dict) -> dict:
 
 
 _ISLER = {
-    "baglam": _baglam, "ara": _ara, "karar": _kaydet("karar"), "ders": _kaydet("ders"), "kapat": _kapat,
+    "baglam": _baglam, "ara": _ara, "karar": _kaydet("karar"), "ders": _kaydet("ders"), "kapat": _kapat, "denetle": _denetle,
+    "geri_al": lambda depo, g: geri.geri_al(depo, g["commit"]) if g.get("commit") else {"yazilanlar": geri.yazilanlar(depo)},
     "bagla": lambda depo, g: kayit.bagla(depo, g["kaynak"], g["hedef"], g["tur"], g["neden"]),
     "gecersiz": lambda depo, g: kayit.gecersiz(depo, g["eski"], g.get("yeni"), g.get("neden") or ""),
 }

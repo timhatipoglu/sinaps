@@ -22,7 +22,7 @@ class Mcp(Zemin):
         mcp.sun(str(self.depo.kok), girdi, cikti)
         y = [json.loads(s) for s in cikti.getvalue().splitlines()]
         self.assertEqual(y[0]["result"]["protocolVersion"], "2025-03-26")
-        self.assertEqual({t["name"] for t in y[1]["result"]["tools"]}, {"baglam", "ara", "karar", "ders", "bagla", "gecersiz", "kapat"})
+        self.assertEqual({t["name"] for t in y[1]["result"]["tools"]}, {"baglam", "ara", "karar", "ders", "bagla", "gecersiz", "geri_al", "denetle", "kapat"})
         self.assertEqual([x["error"]["code"] for x in y[2:]], [-32601, -32700])
 
     def test_akis(self):
@@ -71,7 +71,7 @@ class KurulumTesti(Zemin):
         for _ in range(2):
             self.kurulum().kur(str(self.yer / "yeni"))
         v = json.loads(ayar.read_text())
-        self.assertEqual([len(v["hooks"][o]) for o in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")], [1, 1, 2, 1])
+        self.assertEqual([len(v["hooks"][o]) for o in ("SessionStart", "UserPromptSubmit", "Stop", "PreCompact", "SessionEnd")], [1, 1, 2, 1, 1])
         self.assertIn(f'kanca dur --kasa "{self.yer / "yeni"}"', v["hooks"]["Stop"][1]["hooks"][0]["command"])
         self.assertEqual(json.loads(ayar.with_name("settings.json" + YEDEK).read_text()), benim)
         self.assertEqual(set(json.loads(cursor.read_text())["mcpServers"]), {"baska", "sinaps"})

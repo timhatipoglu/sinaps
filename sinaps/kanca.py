@@ -7,27 +7,27 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 from . import esitle
 from .belge import BAG_TURLERI
 from .depo import Depo
 from .dil import kisalt, sozcukler
 from .indeks import KAYIT_TURLERI, Indeks
-from .oturum import TASLAK, Oturum, acilis, kapat
+from .oturum import OTOMATIK, TASLAK, Oturum, acilis, kapat, son_istekler
 
 ILK_ILETIDE, SONRAKI_ILETIDE, KOMSU = 4, 2, 2
 # Zayıf eşleşme gösterilmez. Kanıt iki türlü yeterli sayılır: iki sözcük kaydın başlığında ya da anahtarlarında
 # geçer ve iletinin en az %35'ini karşılar; ya da üç sözcük tutar, biri başlıktadır ve pay %30'dur (uzun sorular).
 # Değerler gerçek kasada seçildi; pay kasanın boyundan bağımsızdır.
 YETERLI = ((2, 2, 0.35), (3, 1, 0.30))  # (tutan, başlıkta, kapsam)
-_OTOMATIK = ("[SYSTEM NOTIFICATION", "<task-notification", "<side-sessions-event", "<ci-monitor-event", "Tool loaded.")
 
 
 def ilgililer(depo: Depo, o: Oturum, ileti: str) -> str:
     """İletiyle ilgili kayıtlar ve onlara bağlı olanlar. Emin değilse boş döner; alakasız kayıt zarardır."""
     butce = depo.ayar["butce"]
     kalan = min(butce["ilgili"], butce["oturum"] - o.veri.get("eklenenKarakter", 0))
-    if len(sozcukler(ileti)) < 2 or ileti.lstrip().startswith(_OTOMATIK) or kalan < 200:
+    if len(sozcukler(ileti)) < 2 or ileti.lstrip().startswith(OTOMATIK) or kalan < 200:
         return ""
     verilen: list[str] = o.veri.setdefault("eklenenler", [])
     en_cok = SONRAKI_ILETIDE if verilen else ILK_ILETIDE
@@ -71,7 +71,12 @@ def _basla(depo: Depo, g: dict, istemci: str) -> str:
         s = esitle.esitle(depo, "cek", sure=8)
         uyari = "" if s["durum"] in ("tamam", "uzak-yok") else f"Eşitleme: {s['mesaj']}"
         depo.ayari_yukle()
-    o = Oturum.ac(depo, g.get("cwd") or ".", istemci, g.get("session_id"), g.get("transcript_path"))
+    klasor = g.get("cwd") or "."
+    o = Oturum.istemciden(depo, str(g.get("session_id") or "")) if g.get("source") in ("compact", "resume") else None
+    if o and o.veri["cwd"] == str(Path(klasor).resolve()):
+        o.surdur(g.get("transcript_path"), sikisti=g["source"] == "compact")
+    else:
+        o = Oturum.ac(depo, klasor, istemci, g.get("session_id"), g.get("transcript_path"))
     return _ekle("SessionStart", acilis(depo, o, uyari))
 
 
@@ -99,11 +104,24 @@ def _dur(depo: Depo, o: Oturum, g: dict) -> str | None:
     )}, ensure_ascii=False)
 
 
+def _sikis(depo: Depo, o: Oturum, g: dict) -> None:
+    """Uzun sohbet özetlenmeden önce: son istekler bu makinede tutulur, değişen dosyalar kasaya taslak yazılır."""
+    degisen = o.degisenler(hizli=True)  # döküm okunabiliyorsa yalnız ona güvenilir; git, başka oturumun işini de gösterirdi
+    o.veri["sikisma"] = {"istekler": son_istekler(g.get("transcript_path") or o.veri.get("dokum"), depo.ayar["kisiselVeri"]), "degisen": degisen}
+    o.sakla()
+    _taslak(depo, o, degisen, "sohbet özetlendi, asistan henüz kayıt bırakmadı")
+
+
+def _taslak(depo: Depo, o: Oturum, degisen: list[str], neden: str) -> None:
+    if degisen and not o.kaydi_var():
+        ek = f" ve {len(degisen) - 20} dosya daha" if len(degisen) > 20 else ""
+        kapat(depo, o.kimlik, f"{TASLAK} {neden}. Değişenler: {', '.join(degisen[:20])}{ek}", "—", taslak=True)
+
+
 def _bitir(depo: Depo, o: Oturum, g: dict) -> None:
     try:
-        if not o.kaydi_var() and (degisen := o.degisenler()):
-            ek = f" ve {len(degisen) - 20} dosya daha" if len(degisen) > 20 else ""
-            kapat(depo, o.kimlik, f"{TASLAK} asistan kayıt bırakmadı. Değişenler: {', '.join(degisen[:20])}{ek}", "—", taslak=True)
+        if not o.kaydi_var():
+            _taslak(depo, o, o.degisenler(), "asistan kayıt bırakmadı")
     finally:
         if depo.ayar["esitleme"]:
             esitle.arka_planda(depo)
@@ -120,7 +138,7 @@ def calistir(olay: str, girdi: dict, kasa: str, istemci: str = "claude-code") ->
         if olay == "oturum-basi":
             return _basla(depo, girdi, istemci)
         o = Oturum.istemciden(depo, str(girdi.get("session_id") or ""))
-        return {"mesaj": _ileti, "dur": _dur, "oturum-sonu": _bitir}[olay](depo, o, girdi) if o else None
+        return {"mesaj": _ileti, "dur": _dur, "sikisma": _sikis, "oturum-sonu": _bitir}[olay](depo, o, girdi) if o else None
     except Exception as h:  # noqa: BLE001 — kanca asistanı asla bozmaz
         print(f"sinaps kanca {olay}: {h}", file=sys.stderr)
         return None
