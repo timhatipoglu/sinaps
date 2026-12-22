@@ -189,10 +189,9 @@ class Sikisma(Zemin):
         self.kimlik = self.eklenen("oturum-basi", **self.g).split("oturum ")[1].split()[0]
         time.sleep(0.02)
 
-    def konus(self, *iletiler, **ek):
-        with open(self.dokum, "a") as d:
-            for i in iletiler:
-                d.write(json.dumps({"type": "user", "message": {"role": "user", "content": i}, **ek}) + "\n")
+    def konus(self, *iletiler):
+        for i in iletiler:
+            self.kanca("mesaj", **self.g, prompt=i)
 
     def degistir(self, ad):
         with open(self.dokum, "a") as d:
@@ -200,9 +199,8 @@ class Sikisma(Zemin):
             d.write(json.dumps({"type": "assistant", "timestamp": datetime.now(timezone.utc).isoformat(), "message": {"content": icerik}}) + "\n")
 
     def test_istekler_ve_dosyalar_ozetten_sonra_gelir(self):
-        self.konus("en eski istek burada", "faturayı sayaçtan hesapla", "<sistem-notu>gizli araç metni</sistem-notu>", [{"type": "tool_result", "content": "çıktı"}])
-        self.konus("özetin kendisi", isCompactSummary=True)
-        self.konus([{"type": "text", "text": "şimdi raporu düzelt"}], "Tool loaded.", "son olarak testleri koş")
+        self.konus("en eski istek burada", "faturayı sayaçtan hesapla", "<sistem-notu>gizli araç metni</sistem-notu>")
+        self.konus("şimdi raporu düzelt", "Tool loaded.", "son olarak testleri koş", "son olarak testleri koş")
         self.degistir("ana.py")
         self.assertIsNone(self.kanca("sikisma", **self.g))
         p = self.eklenen("oturum-basi", **self.g, source="compact")
@@ -210,7 +208,7 @@ class Sikisma(Zemin):
         self.assertIn("- faturayı sayaçtan hesapla\n- şimdi raporu düzelt\n- son olarak testleri koş", p)
         self.assertIn("ana.py", p)
         self.assertIn("Bu oturumun kaydı yok", p)
-        for yok in ("en eski", "gizli araç", "özetin kendisi", "Tool loaded"):
+        for yok in ("en eski", "gizli araç", "Tool loaded"):
             self.assertNotIn(yok, p)
 
     def test_taslak_yazilir_istekler_kasaya_girmez(self):

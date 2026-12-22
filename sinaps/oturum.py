@@ -23,7 +23,6 @@ from .surum import Repo, repo_kimligi
 
 TASLAK = "Otomatik taslak:"
 OTOMATIK = ("[SYSTEM NOTIFICATION", "<task-notification", "<side-sessions-event", "<ci-monitor-event", "Tool loaded.")  # kullanıcı yazmadı
-DOKUM_SONU = 8 << 20  # dökümün okunan son bölümü, bayt
 SIRADA_EN_COK = 5  # aynı projede paralel çalışan oturumların sıradaki işleri
 _ARAC_KLASORLERI = (".claude/", ".codex/", ".cursor/", ".sinaps/", ".git/")
 
@@ -83,6 +82,18 @@ class Oturum:
 
     def sakla(self) -> None:
         degistir(self.depo.yerel("oturumlar", f"{self.kimlik}.json"), json.dumps(self.veri, ensure_ascii=False), 0o600)
+
+    def istek_ekle(self, ileti: str) -> None:
+        """Kullanıcının son üç isteğini bu makinede tutar. Gizli veri içeren istek tutulmaz."""
+        metin = tek_satir(re.sub(r"<([\w-]+)[^>]*>.*?</\1>", " ", ileti, flags=re.S))  # araçların araya eklediği bloklar
+        if not metin or metin.startswith(OTOMATIK):
+            return
+        try:
+            denetle(metin, self.depo.ayar["kisiselVeri"])
+        except GizliVeri:
+            return
+        self.veri["istekler"] = [*(i for i in self.veri.get("istekler", []) if i != kisalt(metin, 220)), kisalt(metin, 220)][-3:]
+        self.sakla()
 
     def surdur(self, dokum: str | None, *, sikisti: bool) -> None:
         """Aynı sohbet sürüyor: kimlik ve başlangıç korunur. Sohbet özetlendiyse eklenmiş kayıtlar unutulmuştur, yeniden gelebilir."""
@@ -152,42 +163,6 @@ def _dokumden(dokum: str | None, klasor: str, bas: float) -> list[str] | None:
     except OSError:
         return None
     return sorted(f for f in bulunan if not f.startswith(_ARAC_KLASORLERI))
-
-
-def son_istekler(dokum: str | None, kural: dict, n: int = 3) -> list[str]:
-    """Kullanıcının dökümdeki son iletileri, eskiden yeniye. Gizli veri içeren atlanır."""
-    if not dokum:
-        return []
-    bulunan: list[str] = []
-    try:
-        with open(dokum, "rb") as d:
-            d.seek(max(0, d.seek(0, 2) - DOKUM_SONU))
-            satirlar = d.readlines()
-    except OSError:
-        return []
-    for satir in reversed(satirlar):
-        if b'"user"' not in satir:
-            continue
-        try:
-            v = json.loads(satir)
-            icerik = v["message"]["content"]
-        except (ValueError, KeyError, TypeError):
-            continue
-        if v.get("type") != "user" or any(v.get(a) for a in ("isMeta", "isCompactSummary", "isSidechain")):
-            continue
-        if isinstance(icerik, list):
-            icerik = " ".join(str(p.get("text") or "") for p in icerik if isinstance(p, dict) and p.get("type") == "text")
-        metin = tek_satir(re.sub(r"<([\w-]+)[^>]*>.*?</\1>", " ", str(icerik), flags=re.S))  # araçların araya eklediği bloklar
-        if not metin or metin.startswith(OTOMATIK) or metin in bulunan:
-            continue
-        try:
-            denetle(metin, kural)
-        except GizliVeri:
-            continue
-        bulunan.append(kisalt(metin, 220))
-        if len(bulunan) == n:
-            break
-    return bulunan[::-1]
 
 
 def makine() -> str:

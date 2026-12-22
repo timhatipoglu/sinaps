@@ -14,7 +14,7 @@ from .belge import BAG_TURLERI
 from .depo import Depo
 from .dil import kisalt, sozcukler
 from .indeks import KAYIT_TURLERI, Indeks
-from .oturum import OTOMATIK, TASLAK, Oturum, acilis, kapat, son_istekler
+from .oturum import OTOMATIK, TASLAK, Oturum, acilis, kapat
 
 ILK_ILETIDE, SONRAKI_ILETIDE, KOMSU = 4, 2, 2
 # Zayıf eşleşme gösterilmez. Kanıt iki türlü yeterli sayılır: iki sözcük kaydın başlığında ya da anahtarlarında
@@ -81,7 +81,9 @@ def _basla(depo: Depo, g: dict, istemci: str) -> str:
 
 
 def _ileti(depo: Depo, o: Oturum, g: dict) -> str | None:
-    metin = ilgililer(depo, o, str(g.get("prompt") or ""))
+    ileti = str(g.get("prompt") or "")
+    o.istek_ekle(ileti)
+    metin = ilgililer(depo, o, ileti)
     if not metin:
         return None
     o.sakla()
@@ -107,7 +109,7 @@ def _dur(depo: Depo, o: Oturum, g: dict) -> str | None:
 def _sikis(depo: Depo, o: Oturum, g: dict) -> None:
     """Uzun sohbet özetlenmeden önce: son istekler bu makinede tutulur, değişen dosyalar kasaya taslak yazılır."""
     degisen = o.degisenler(hizli=True)  # döküm okunabiliyorsa yalnız ona güvenilir; git, başka oturumun işini de gösterirdi
-    o.veri["sikisma"] = {"istekler": son_istekler(g.get("transcript_path") or o.veri.get("dokum"), depo.ayar["kisiselVeri"]), "degisen": degisen}
+    o.veri["sikisma"] = {"istekler": o.veri.get("istekler", []), "degisen": degisen}
     o.sakla()
     _taslak(depo, o, degisen, "sohbet özetlendi, asistan henüz kayıt bırakmadı")
 
