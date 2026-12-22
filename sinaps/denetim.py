@@ -42,13 +42,13 @@ def denetle(depo: Depo, cwd: str | None = None, proje: str | None = None, en_cok
                 kopuk.append({"kayit": _ad(hepsi[kaynak]), "olmayan": hedef})
         elif tur == "celisir" and h["durum"] != "gecersiz":
             celisen.append({"kayit": _ad(hepsi[kaynak]), "celistigi": _ad(h)})
-        elif tur in ("dayanir", "gelistirir") and h["durum"] == "gecersiz":
+        elif tur in ("dayanir", "gelistirir") and h["durum"] == "gecersiz" and not _dayanagi_yenilendi(depo, hepsi[kaynak], h, bagli):
             dayanaksiz.append({"kayit": _ad(hepsi[kaynak]), "gecersiz_dayanak": _ad(h), "yerine": h["yerine"]})
 
     bulgular = {
         "celisen": (celisen, "İkisi de geçerli görünüyor. Yanlış olanı `gecersiz` yap."),
         "dayanagi_gecersiz": (dayanaksiz, "Dayandığı kayıt eskimiş. Hâlâ doğruysa `dogrulanan` ile bildir ve yeni dayanağa `bagla`, değilse `gecersiz` yap."),
-        "benzer": (_benzerler(ilgili, bagli), "Aynı şeyi iki kez ya da farklı söylüyor olabilir. Tekrarsa birini `gecersiz` yap, ikisi de gerekliyse `bagla`."),
+        "benzer": (_benzerler(depo, ilgili, bagli), "Aynı şeyi iki kez ya da farklı söylüyor olabilir. Tekrarsa birini `gecersiz` yap, ilişkiliyse `bagla`, ayrı konularsa ikisini de `dogrulanan` ile bildir."),
         "dosyasi_yok": (_dosyasizlar(depo, ilgili, cwd, proje), "Andığı dosya projede yok. Taşındıysa kaydı yenile, iş bittiyse `gecersiz` yap."),
         "kopuk_bag": (kopuk, "Bağın gösterdiği kayıt kasada yok."),
         "eskimis": ([_ad(k) for k in eskimisler(depo, ilgili)], f"{ESKI_GUN} gündür doğrulanmadı. Hâlâ doğruysa `dogrulanan` ile bildir."),
@@ -84,12 +84,23 @@ def eskimisler(depo: Depo, kayitlar: list[dict]) -> list[dict]:
     return sorted((k for k in aday if str(depo.oku(k["yol"]).ust.get("dogrulandi") or "") < sinir), key=lambda k: k["tarih"])
 
 
+def _dayanagi_yenilendi(depo: Depo, k: dict, eski: dict, bagli: set[frozenset]) -> bool:
+    """Yeni dayanağa bağlanmış ya da dayanak düştükten sonra okunup doğrulanmış."""
+    if eski["yerine"] and frozenset((k["kimlik"], eski["yerine"])) in bagli:
+        return True
+    dusme = re.findall(r"^> Geçersiz \((\d{4}-\d\d-\d\d)\)", depo.oku(eski["yol"]).govde, re.M)
+    return bool(dusme) and str(depo.oku(k["yol"]).ust.get("dogrulandi") or "") >= dusme[-1]
+
+
 def _ad(k: dict) -> dict:
     return {"kimlik": k["kimlik"], "baslik": kisalt(k["baslik"], 140)}
 
 
-def _benzerler(kayitlar: list[dict], bagli: set[frozenset]) -> list[dict]:
-    """Birbirine bağlanmamış, sözcüklerinin çoğu ortak kayıt çiftleri; sayısı ya da olumluluğu farklı olanlar önde."""
+def _benzerler(depo: Depo, kayitlar: list[dict], bagli: set[frozenset]) -> list[dict]:
+    """Birbirine bağlanmamış, sözcüklerinin çoğu ortak kayıt çiftleri; sayısı ya da olumluluğu farklı olanlar önde.
+
+    İkisi de okunup doğrulanmış çift bir daha gelmez; yeni yazılan benzer kayıt ise yine sorulur.
+    """
     kokler, sahipler = {}, defaultdict(list)
     for k in kayitlar:
         kokler[k["kimlik"]] = {kok(s) for s in sozcukler(f"{k['baslik']} {' '.join(json.loads(k['anahtar']))}") if not s.isdigit()}
@@ -109,7 +120,7 @@ def _benzerler(kayitlar: list[dict], bagli: set[frozenset]) -> list[dict]:
         if sayi < 3 or frozenset((a, b)) in bagli:
             continue
         pay = len(kokler[a] & kokler[b]) / min(len(kokler[a]), len(kokler[b]))
-        if pay >= BENZER:
+        if pay >= BENZER and not all(depo.oku(bul[k]["yol"]).ust.get("dogrulandi") for k in (a, b)):
             fark = _fark(bul[a]["baslik"], bul[b]["baslik"])
             ciftler.append((bool(fark), pay, {"kayit": _ad(bul[a]), "benzeri": _ad(bul[b]), **({"fark": fark} if fark else {})}))
     return [c for *_, c in sorted(ciftler, key=lambda c: c[:2], reverse=True)]

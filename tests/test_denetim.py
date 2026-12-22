@@ -30,6 +30,16 @@ class Denetim(Zemin):
         kayit.bagla(self.depo, b["kimlik"], a["kimlik"], "dayanir", "gün fatura gününe göre seçildi")
         kayit.gecersiz(self.depo, a["kimlik"], neden="fatura artık kesilmiyor")
         self.assertEqual(self.bulgu("dayanagi_gecersiz")["ornek"][0]["kayit"]["kimlik"], b["kimlik"])
+        denetim.dogrula(self.depo, [b["kimlik"]])
+        self.assertEqual(self.bulgu("dayanagi_gecersiz")["sayi"], 0)
+
+    def test_yeni_dayanaga_baglanan_duser(self):
+        a, b = self.yaz(), self.yaz("Toplantılar salı günü yapılır", anahtar=["takvim", "meeting"])
+        kayit.bagla(self.depo, b["kimlik"], a["kimlik"], "dayanir", "gün fatura gününe göre seçildi")
+        y = self.yaz("Fatura sözleşmedeki tutardan kesilir", yerini_aldigi=[a["kimlik"]])
+        self.assertEqual(self.bulgu("dayanagi_gecersiz")["sayi"], 1)
+        kayit.bagla(self.depo, b["kimlik"], y["kimlik"], "dayanir", "fatura günü değişmedi")
+        self.assertEqual(self.bulgu("dayanagi_gecersiz")["sayi"], 0)
 
     def test_benzerler_farkiyla_gelir_baglaninca_duser(self):
         a = self.yaz("Fatura her ay 5 gün içinde gönderilir")
@@ -39,6 +49,15 @@ class Denetim(Zemin):
         self.assertEqual((s["sayi"], s["ornek"][0]["fark"]), (1, "sayılar farklı"))
         kayit.bagla(self.depo, a["kimlik"], b["kimlik"], "ilgili", "ikisi ayrı müşteri türü için")
         self.assertEqual(self.bulgu("benzer")["sayi"], 0)
+
+    def test_okunup_ayri_bulunan_cift_yeniden_sorulmaz(self):
+        a, b = self.yaz("Fatura her ay 5 gün içinde gönderilir"), self.yaz("Fatura her ay 10 gün içinde gönderilir")
+        denetim.dogrula(self.depo, [a["kimlik"]])
+        self.assertEqual(self.bulgu("benzer")["sayi"], 1)
+        denetim.dogrula(self.depo, [b["kimlik"]])
+        self.assertEqual(self.bulgu("benzer")["sayi"], 0)
+        self.yaz("Fatura her ay 15 gün içinde gönderilir")
+        self.assertEqual(self.bulgu("benzer")["sayi"], 2)
 
     def test_olumsuzluk_farki(self):
         self.assertEqual(denetim._fark("Rapor pazartesi gönderilir", "Rapor pazartesi gönderilmez"), "biri olumlu, biri olumsuz")
