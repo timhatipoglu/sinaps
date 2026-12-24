@@ -24,7 +24,7 @@ def esitle(depo: Depo, yon: str = "ikisi", *, sure: float = 25) -> dict:
     if not r.var() or not r.sor("remote", "get-url", "origin"):
         return _sonuc("uzak-yok", "Uzak repo tanımlı değil; `sinaps kur --uzak <adres>` ile özel bir repo bağla.")
     if yon != "cek":
-        engel = _yereli_kaydet(depo)
+        engel = yereli_kaydet(depo)
         if engel:
             return _sonuc("engellendi", engel)
     # Ağ beklerken kasa kilitli kalmaz; kilit yalnız birleştirme sırasında alınır.
@@ -44,7 +44,7 @@ def esitle(depo: Depo, yon: str = "ikisi", *, sure: float = 25) -> dict:
     return _sonuc("tamam", "Eşitlendi.")
 
 
-def _yereli_kaydet(depo: Depo) -> str:
+def yereli_kaydet(depo: Depo) -> str:
     """Elle yazılmış notları da kaydeder. Gönderilmemesi gereken bir şey varsa nedenini döner."""
     r = depo.repo
     kirli = [k[3:] for k in r.sor("status", "--porcelain", "--untracked-files=all", "--no-renames", "-z").split("\0") if k]
@@ -93,12 +93,12 @@ def _sonuc(durum: str, mesaj: str) -> dict:
 
 
 def arka_planda(depo: Depo) -> None:
-    """Eşitlemeyi ayrı süreçte başlatır; asistan ağı beklemez."""
+    """Eşitlemeyi ayrı süreçte başlatır; asistan ağı beklemez. Sonuç görünmediğinden hata günlüğe yazılır."""
     if sys.platform == "win32":
         ayrik = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS}
     else:
         ayrik = {"start_new_session": True}
-    komut = [sys.executable, str(Path(__file__).resolve().parents[1] / "sinaps.py"), "esitle", "--kasa", str(depo.kok)]
+    komut = [sys.executable, str(Path(__file__).resolve().parents[1] / "sinaps.py"), "esitle", "--sessiz", "--kasa", str(depo.kok)]
     try:
         subprocess.Popen(komut, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **ayrik)
     except OSError as h:

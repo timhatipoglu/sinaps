@@ -10,9 +10,10 @@ Kasa düz Markdown dosyalarından oluşan bir git deposudur. Obsidian ile açıl
 - **Kayıtları bağlar.** `dayanır`, `geliştirir`, `çelişir`, `ilgili`: her bağın bir türü ve bir cümlelik nedeni vardır. Bir kayıt bulunduğunda bağlı oldukları da gelir.
 - **Haritayı gösterir.** `harita` komutu bütün kayıtları ve bağları gezilebilir tek bir HTML sayfasına çizer. Yazılmış bağlar ile sözcük benzerliğinden gelen öneriler ayrı görünür.
 - **Bağlamı şişirmez.** Eski kayıt silinmez ama asistana da yığılmaz: açılış paketi en çok 3.000, tek ileti en çok 1.300, bütün oturum en çok 12.000 karakter ekler. İletiyle ilgili kayıt yoksa susar. Geçersiz kılınan kayıt kasada kalır, asistana yenisi gider.
-- **Uzun sohbette kopmaz.** Asistan sohbeti özetlemeden hemen önce son isteklerin ve değişen dosyalar kaydedilir, özetten sonra geri verilir. İsteklerin metni yalnız o bilgisayarda kalır.
-- **Kendini sorgulatır.** `denetle` çelişen, tekrarlanan, dayanağı ya da dosyası kalmamış ve uzun süredir doğrulanmamış kayıtları listeler. Hiçbirini kendiliğinden değiştirmez.
+- **Uzun sohbette kopmaz.** Asistan sohbeti özetlemeden hemen önce son isteklerin ve değişen dosyalar kaydedilir, özetten sonra oturumun kendi kaldığı yerle birlikte geri verilir. İsteklerin metni yalnız o bilgisayarda kalır.
+- **Kendini sorgulatır.** `denetle` çelişen, tekrarlanan, dayanağı ya da dosyası kalmamış ve uzun süredir doğrulanmamış kayıtları, bir de hiç bağı olmayan kayıtların en yakınını listeler. Hiçbirini kendiliğinden değiştirmez.
 - **Yanlışı geri alır.** `geri-al` bir yazmayı eski hâline döndürür. Belge sonradan değişmişse dokunmaz ve nedenini söyler.
+- **Sessizce bozulmaz.** Asistan bağlantısı koparsa, arka planda hata olursa ya da kasanın yedeği eskirse `saglik` söyler.
 
 ## Gerekenler
 
@@ -43,18 +44,30 @@ Sonrası kendiliğinden yürür: oturum açılırken öteki bilgisayarda yazıla
 
 `kisisel/` klasörü ve arama indeksi gönderilmez. İndeks her bilgisayarda yeniden kurulur.
 
+## Yedek
+
+Uzak depo kullanmıyorsan kasayı dış diske yedekle:
+
+```bash
+python3 sinaps.py yedekle --kasa ~/beyin --yer <dış-disk-klasörü>
+```
+
+Bütün geçmiş tek dosyaya yazılır ve doğrulanır; klasörde kasanın en yeni beş yedeği tutulur. Geri yüklemek için Sinaps gerekmez, `git clone <yedek-dosyası> beyin` yeter. Elle yazıp henüz kaydetmediğin notları da katmak için `--hepsi` ekle. `kisisel/` klasörü yedeğe girmez, onu ayrıca kopyala.
+
 ## Komutlar
 
 | Komut | İş |
 |---|---|
 | `ara "sorgu"` | Kayıtlarda arar |
+| `oku` | Bir kaydı tamamıyla ve bağlarıyla gösterir |
 | `karar`, `ders` | Gerekçeli kayıt yazar |
 | `bagla` | İki kaydı türü ve nedeniyle bağlar |
 | `gecersiz` | Eskiyen kaydı işaretler |
 | `denetle` | Şüpheli kayıtları listeler; `--dogrulanan` hâlâ doğru olanı işaretler |
 | `geri-al` | Son yazmaları listeler, commit verilirse onu geri alır |
 | `harita --ac` | Zihin haritasını çizer ve açar |
-| `saglik` | Kasanın durumunu ölçer |
+| `saglik` | Kasanın, bağlantıların ve yedeğin durumunu ölçer |
+| `yedekle --yer` | Kasayı tek dosya olarak yedekler |
 | `esitle` | Kasayı git uzak deposuyla eşitler |
 
 Seçenekler için `python3 sinaps.py <komut> --help`.

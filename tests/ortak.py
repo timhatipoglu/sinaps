@@ -1,6 +1,9 @@
 """Testlerin ortak zemini: her test kendi geçici ev klasöründe ve kasasında çalışır."""
 
+import atexit
+import functools
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +26,15 @@ def git(yer, *komut) -> str:
     return subprocess.run(["git", *komut], cwd=yer, check=True, capture_output=True, text=True).stdout.strip()
 
 
+@functools.cache
+def _bos_kasa() -> Path:
+    gecici = tempfile.TemporaryDirectory()
+    atexit.register(gecici.cleanup)
+    yer = Path(gecici.name).resolve()
+    Kurulum(yer / "ev", dis_komut=lambda k: "").kur(str(yer / "kasa"), None, ())
+    return yer / "kasa"
+
+
 class Zemin(unittest.TestCase):
     maxDiff = None
 
@@ -33,7 +45,10 @@ class Zemin(unittest.TestCase):
         self.depo = self.kasa_ac("kasa")
 
     def kasa_ac(self, ad, uzak=None) -> Depo:
-        Kurulum(self.yer / f"ev-{ad.replace('/', '-')}", dis_komut=lambda k: "").kur(str(self.yer / ad), uzak, ())
+        if uzak:
+            Kurulum(self.yer / f"ev-{ad.replace('/', '-')}", dis_komut=lambda k: "").kur(str(self.yer / ad), uzak, ())
+        else:  # kurulum bir kez yapılır, testler kopyasıyla çalışır
+            shutil.copytree(_bos_kasa(), self.yer / ad)
         return Depo(self.yer / ad)
 
     def calisma(self, ad="defter", uzak=None) -> Path:

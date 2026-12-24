@@ -45,10 +45,13 @@ def denetle(depo: Depo, cwd: str | None = None, proje: str | None = None, en_cok
         elif tur in ("dayanir", "gelistirir") and h["durum"] == "gecersiz" and not _dayanagi_yenilendi(depo, hepsi[kaynak], h, bagli):
             dayanaksiz.append({"kayit": _ad(hepsi[kaynak]), "gecersiz_dayanak": _ad(h), "yerine": h["yerine"]})
 
+    with Indeks(depo) as ind:
+        baglanabilir = _baglanabilirler(ind, ilgili, bagli)
     bulgular = {
         "celisen": (celisen, "İkisi de geçerli görünüyor. Yanlış olanı `gecersiz` yap."),
         "dayanagi_gecersiz": (dayanaksiz, "Dayandığı kayıt eskimiş. Hâlâ doğruysa `dogrulanan` ile bildir ve yeni dayanağa `bagla`, değilse `gecersiz` yap."),
         "benzer": (_benzerler(depo, ilgili, bagli), "Aynı şeyi iki kez ya da farklı söylüyor olabilir. Tekrarsa birini `gecersiz` yap, ilişkiliyse `bagla`, ayrı konularsa ikisini de `dogrulanan` ile bildir."),
+        "baglanabilir": (baglanabilir, "Hiç bağı olmayan kayıt ve aynı konudaki en yakını. İkisini de oku; biri ötekini açıklıyorsa `bagla`, yalnız konu ortaksa geç."),
         "dosyasi_yok": (_dosyasizlar(depo, ilgili, cwd, proje), "Andığı dosya projede yok. Taşındıysa kaydı yenile, iş bittiyse `gecersiz` yap."),
         "kopuk_bag": (kopuk, "Bağın gösterdiği kayıt kasada yok."),
         "eskimis": ([_ad(k) for k in eskimisler(depo, ilgili)], f"{ESKI_GUN} gündür doğrulanmadı. Hâlâ doğruysa `dogrulanan` ile bildir."),
@@ -124,6 +127,19 @@ def _benzerler(depo: Depo, kayitlar: list[dict], bagli: set[frozenset]) -> list[
             fark = _fark(bul[a]["baslik"], bul[b]["baslik"])
             ciftler.append((bool(fark), pay, {"kayit": _ad(bul[a]), "benzeri": _ad(bul[b]), **({"fark": fark} if fark else {})}))
     return [c for *_, c in sorted(ciftler, key=lambda c: c[:2], reverse=True)]
+
+
+def _baglanabilirler(ind: Indeks, kayitlar: list[dict], bagli: set[frozenset]) -> list[dict]:
+    """Yalnız kalmış kayıtlar için en güçlü aday, güçlüden zayıfa. İki kayıt birbirinin adayıysa çift bir kez gelir."""
+    bagi_olan = {k for cift in bagli for k in cift}
+    bulunan: dict[frozenset, tuple[float, dict]] = {}
+    for k in kayitlar:
+        if k["kimlik"] in bagi_olan:
+            continue
+        for b, ortak in ind.onerilenler(k, 4)[:1]:
+            if b["kapsam"] >= 0.35 and len(ortak) >= 4:
+                bulunan.setdefault(frozenset((k["kimlik"], b["kimlik"])), (b["kapsam"], {"kayit": _ad(k), "yakini": _ad(b), "ortak": ortak[:6]}))
+    return [c for _, c in sorted(bulunan.values(), key=lambda c: -c[0])]
 
 
 def _fark(a: str, b: str) -> str:

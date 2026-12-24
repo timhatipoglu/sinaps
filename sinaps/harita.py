@@ -7,7 +7,6 @@ from pathlib import Path
 
 from .depo import Depo, degistir
 from .belge import BAG_TURLERI
-from .dil import kok, sozcukler
 from .indeks import KAYIT_TURLERI, Indeks
 
 SAYFA = Path(__file__).with_name("harita.html")
@@ -38,12 +37,8 @@ def veri(depo: Depo) -> dict:
                 ekle(a, b, "oturum", "Aynı oturumda yazıldı")
         gecerli = [k for k in kayitlar if k["durum"] != "gecersiz"]
         for k in gecerli:
-            konu = f"{k['baslik']} {' '.join(json.loads(k['anahtar']))}"
-            for b in ind.ara(konu, 5, turler=KAYIT_TURLERI):
-                if b["kimlik"] != k["kimlik"] and b["tutan"] >= 3 and b["kapsam"] >= 0.25:
-                    ortak = {kok(s): s for s in sozcukler(f"{b['baslik']} {' '.join(json.loads(b['anahtar']))}")}
-                    ortak = [s for s in dict.fromkeys(sozcukler(konu)) if kok(s) in ortak][:4]
-                    ekle(k["kimlik"], b["kimlik"], "oneri", "Ortak konu: " + ", ".join(ortak) if ortak else "Benzer konu")
+            for b, ortak in ind.onerilenler(k):
+                ekle(k["kimlik"], b["kimlik"], "oneri", "Ortak konu: " + ", ".join(ortak[:4]) if ortak else "Benzer konu")
     return {
         "kayitlar": [
             {"ad": k["baslik"], "ozet": k["ozet"], "tur": k["tur"], "eski": k["durum"] == "gecersiz", "proje": k["proje"] or "genel",

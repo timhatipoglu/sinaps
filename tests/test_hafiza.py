@@ -134,4 +134,5 @@ class Baglar(Zemin):
 
     def test_saglik(self):
         s = saglik.olc(self.depo)
-        self.assertEqual((s["sayilar"]["karar"], s["bulunabilirlik"]["ilk_ucte"], s["baglar"]["bagsiz_kayit"], s["uyarilar"]), (2, 2, 2, []))
+        self.assertEqual((s["sayilar"]["karar"], s["bulunabilirlik"]["ilk_ucte"], s["baglar"]["bagsiz_kayit"], len(s["uyarilar"])), (2, 2, 2, 1))
+        self.assertIn("kopyası yok", s["uyarilar"][0])

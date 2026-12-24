@@ -7,14 +7,14 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 
 from . import esitle
 from .belge import BAG_TURLERI
 from .depo import Depo
 from .dil import kisalt, sozcukler
 from .indeks import KAYIT_TURLERI, Indeks
-from .oturum import OTOMATIK, TASLAK, Oturum, acilis, kapat
+from .oturum import OTOMATIK, TASLAK, Oturum, acilis, eskileri_sil, kapat
+from .saglik import hata_yaz
 
 ILK_ILETIDE, SONRAKI_ILETIDE, KOMSU = 4, 2, 2
 # Zayıf eşleşme gösterilmez. Kanıt iki türlü yeterli sayılır: iki sözcük kaydın başlığında ya da anahtarlarında
@@ -73,7 +73,7 @@ def _basla(depo: Depo, g: dict, istemci: str) -> str:
         depo.ayari_yukle()
     klasor = g.get("cwd") or "."
     o = Oturum.istemciden(depo, str(g.get("session_id") or "")) if g.get("source") in ("compact", "resume") else None
-    if o and o.veri["cwd"] == str(Path(klasor).resolve()):
+    if o and o.ayni_is(klasor):
         o.surdur(g.get("transcript_path"), sikisti=g["source"] == "compact")
     else:
         o = Oturum.ac(depo, klasor, istemci, g.get("session_id"), g.get("transcript_path"))
@@ -125,6 +125,7 @@ def _bitir(depo: Depo, o: Oturum, g: dict) -> None:
         if not o.kaydi_var():
             _taslak(depo, o, o.degisenler(), "asistan kayıt bırakmadı")
     finally:
+        eskileri_sil(depo)
         if depo.ayar["esitleme"]:
             esitle.arka_planda(depo)
 
@@ -135,6 +136,7 @@ def _ekle(olay: str, metin: str) -> str:
 
 def calistir(olay: str, girdi: dict, kasa: str, istemci: str = "claude-code") -> str | None:
     """İstemciye verilecek JSON ya da söyleyecek bir şey yoksa None."""
+    depo = None
     try:
         depo = Depo(kasa)
         if olay == "oturum-basi":
@@ -143,4 +145,6 @@ def calistir(olay: str, girdi: dict, kasa: str, istemci: str = "claude-code") ->
         return {"mesaj": _ileti, "dur": _dur, "sikisma": _sikis, "oturum-sonu": _bitir}[olay](depo, o, girdi) if o else None
     except Exception as h:  # noqa: BLE001 — kanca asistanı asla bozmaz
         print(f"sinaps kanca {olay}: {h}", file=sys.stderr)
+        if depo:
+            hata_yaz(depo, f"kanca {olay}", h)
         return None

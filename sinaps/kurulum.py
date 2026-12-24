@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -224,10 +225,40 @@ class Kurulum:
         return self.rapor()
 
 
+def sorunlar(kasa: Path, ev: Path | None = None) -> list[str]:
+    """Kurulu asistanların bağlantısında eksik olanlar. Sessizce kopan bağlantı, hafızanın yazılmadığını günler sonra fark ettirir."""
+    ev, bulunan = ev or Path.home(), []
+    for ad, dosya in (("claude", ev / ".claude" / "settings.json"), ("codex", ev / ".codex" / "hooks.json")):
+        if not dosya.parent.is_dir():
+            continue
+        try:
+            kancalar = json.loads(dosya.read_text(encoding="utf-8")).get("hooks", {})
+        except FileNotFoundError:
+            kancalar = {}
+        except (OSError, ValueError, AttributeError) as h:
+            bulunan.append(f"{ad}: {dosya} okunamadı ({h}).")
+            continue
+        komutlar = {olay: [h.get("command", "") for g in gruplar for h in g.get("hooks", []) if _bizim(h)] for olay, gruplar in kancalar.items()}
+        eksik = [olay for olay in KANCALAR if not komutlar.get(olay)]
+        if eksik:
+            bulunan.append(f"{ad}: kanca eksik ({', '.join(eksik)}); `kur` komutunu yeniden çalıştır.")
+        parcalar = {p for olay in komutlar.values() for k in olay for p in re.findall(r'"([^"]+)"', k)}
+        olmayan = sorted(p for p in parcalar if not Path(p).exists())
+        if olmayan:
+            bulunan.append(f"{ad}: kancanın gösterdiği yer yok ({', '.join(olmayan)}); `kur` komutunu yeniden çalıştır.")
+        elif parcalar and not any(Path(p).resolve() == Path(kasa).resolve() for p in parcalar):
+            bulunan.append(f"{ad}: kancalar başka bir kasaya yazıyor.")
+    return bulunan
+
+
+def _bizim(kanca: dict) -> bool:
+    return "sinaps.py" in kanca.get("command", "") and " kanca " in kanca["command"]
+
+
 def kancalari_cikar(ayar: dict) -> dict:
     """Yalnız Sinaps'ın eklediği kancaları çıkarır, başkalarınınki yerinde kalır."""
     def bizim(grup: dict) -> bool:
-        return any("sinaps.py" in h.get("command", "") and " kanca " in h["command"] for h in grup.get("hooks", []))
+        return any(_bizim(h) for h in grup.get("hooks", []))
 
     kalan = {olay: temiz for olay, gruplar in ayar.get("hooks", {}).items() if (temiz := [g for g in gruplar if not bizim(g)])}
     return {**{a: d for a, d in ayar.items() if a != "hooks"}, **({"hooks": kalan} if kalan else {})}

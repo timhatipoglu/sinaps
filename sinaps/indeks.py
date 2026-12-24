@@ -216,6 +216,16 @@ class Indeks:
         yakin = min((( _uzaklik(k, a), a) for (a,) in adaylar), default=(9, ""))
         return [(yakin[1], 0.6)] if yakin[0] <= 1 and len(yakin[1]) >= 4 else bicimler
 
+    def onerilenler(self, kayit: dict, n: int = 5) -> list[tuple[dict, list[str]]]:
+        """Bağlanmamış olsa da aynı konuyu işleyen kayıtlar ve ortak sözcükleri. Öneridir; bağ sayılmaz."""
+        konu = konusu(kayit)
+        sonuc = []
+        for b in self.ara(konu, n, turler=KAYIT_TURLERI):
+            if b["kimlik"] != kayit["kimlik"] and b["tutan"] >= 3 and b["kapsam"] >= 0.25:
+                kokler = {kok(s) for s in sozcukler(konusu(b))}
+                sonuc.append((b, [s for s in dict.fromkeys(sozcukler(konu)) if kok(s) in kokler]))
+        return sonuc
+
     def komsular(self, kayit: dict, *, gunluk: bool = False) -> list[dict]:
         """Kayda bağlı kararlar ve dersler, güçlüden zayıfa; her birinde `iliski` ve `aciklama`.
 
@@ -245,6 +255,10 @@ class Indeks:
                     for (h,) in self.vt.execute("SELECT b.hedef FROM bag b JOIN kayit k ON k.no=b.no WHERE k.kimlik=?", (oturum,)).fetchall():
                         ekle(h, "oturum", "aynı oturumda yazıldı")
         return list(bulunan.values())
+
+
+def konusu(kayit: dict) -> str:
+    return f"{kayit['baslik']} {' '.join(json.loads(kayit['anahtar']))}"
 
 
 def _yazimlar(sozcuk: str) -> list[tuple[str, float]]:

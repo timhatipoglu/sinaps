@@ -14,6 +14,7 @@ from .kanca import iliski_adi
 from .oturum import Oturum, acilis, kapat, projeyi_bul
 
 SURUM = "2025-06-18"
+OKU_SINIRI = 6000  # karakter; tek uzun not bağlamı doldurmasın
 YONERGE = (
     "Sinaps, kullanıcının bütün asistanlarının paylaştığı hafızadır. Bağlamında 'sinaps açılış paketi' yoksa ilk iş `baglam` çağır. "
     "Geçmişte ne kararlaştırıldığını tahmin etme, `ara`. Önemli kararı nedeniyle `karar`, işe yarayan yöntemi ya da hatayı `ders` olarak yaz; "
@@ -64,6 +65,8 @@ ARACLAR = [
      "inputSchema": _nesne({"sorgu": _metin(), "tur": {"type": "string", "enum": ["karar", "ders", "not", "oturum", "proje"]},
                             "gecersizler": {"type": "boolean", "description": "Eskimiş kayıtlar da gelsin"},
                             "n": {"type": "integer", "minimum": 1, "maximum": 15}, "cwd": _metin()}, "sorgu")},
+    {"name": "oku", "description": "Bir kaydın tamamını, gerekçesi ve bağlarıyla getirir. `ara` özeti yetmediğinde kullan.",
+     "inputSchema": _nesne({"kimlik": _metin("Kayıt kimliği ya da dosya yolu"), "bas": {"type": "integer", "minimum": 0, "description": "Uzun kaydın devamı için başlangıç karakteri"}}, "kimlik")},
     _kayit_araci("karar", "Alınan kararı nedeniyle kaydeder."),
     _kayit_araci("ders", "Tekrarlanmaması gereken hatayı ya da işe yarayan yöntemi kaydeder."),
     {"name": "bagla", "description": "İki kaydı nedeniyle bağlar; biri gündeme gelince öteki de hatırlanır. Yalnız gerçek ilişki için.",
@@ -105,6 +108,20 @@ def _ara(depo: Depo, g: dict) -> str:
     return "\n".join(satirlar) or "Sonuç yok. Eş anlamlı, İngilizce karşılık ya da dosya adıyla yeniden dene."
 
 
+def oku(depo: Depo, kimlik: str, bas: int = 0) -> str:
+    """Kaydın metni ve iki yönden bağları. Dizinde olmayan yer (özel klasör, kasa dışı) bulunamaz."""
+    with Indeks(depo) as ind:
+        k = ind.bul(kimlik)
+        if not k:
+            raise ValueError(f"Böyle bir kayıt yok: {kisalt(kimlik, 90)}. Kimliği `ara` sonucundan al.")
+        baglar = [f"↳ {iliski_adi(b)} [{b['tur']}] {kisalt(b['baslik'], 140)} · kimlik: {b['kimlik']}" for b in ind.komsular(k)[:8]]
+    metin = depo.oku(k["yol"]).metin()
+    bas = max(int(bas), 0)
+    son = bas + OKU_SINIRI
+    devam = f"\n… {len(metin) - son} karakter daha var; `bas`: {son}" if len(metin) > son else ""
+    return f"dosya: {k['yol']}\n{metin[bas:son]}{devam}" + ("\n\nBağlı kayıtlar:\n" + "\n".join(baglar) if baglar else "")
+
+
 def _kaydet(tur: str):
     def is_(depo: Depo, g: dict) -> dict:
         proje, istemci, oturum = None, "", ""
@@ -136,7 +153,7 @@ def _kapat(depo: Depo, g: dict) -> dict:
 
 
 _ISLER = {
-    "baglam": _baglam, "ara": _ara, "karar": _kaydet("karar"), "ders": _kaydet("ders"), "kapat": _kapat, "denetle": _denetle,
+    "baglam": _baglam, "ara": _ara, "oku": lambda depo, g: oku(depo, g["kimlik"], g.get("bas") or 0), "karar": _kaydet("karar"), "ders": _kaydet("ders"), "kapat": _kapat, "denetle": _denetle,
     "geri_al": lambda depo, g: geri.geri_al(depo, g["commit"]) if g.get("commit") else {"yazilanlar": geri.yazilanlar(depo)},
     "bagla": lambda depo, g: kayit.bagla(depo, g["kaynak"], g["hedef"], g["tur"], g["neden"]),
     "gecersiz": lambda depo, g: kayit.gecersiz(depo, g["eski"], g.get("yeni"), g.get("neden") or ""),

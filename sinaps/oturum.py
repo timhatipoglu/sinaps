@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ from .surum import Repo, repo_kimligi
 TASLAK = "Otomatik taslak:"
 OTOMATIK = ("[SYSTEM NOTIFICATION", "<task-notification", "<side-sessions-event", "<ci-monitor-event", "Tool loaded.")  # kullanıcı yazmadı
 SIRADA_EN_COK = 5  # aynı projede paralel çalışan oturumların sıradaki işleri
+YEREL_OMUR_GUN = 30  # bu kadar gündür dokunulmayan oturumun yerel durumu silinir; kasadaki kaydı kalır
 _ARAC_KLASORLERI = (".claude/", ".codex/", ".cursor/", ".sinaps/", ".git/")
 
 
@@ -104,6 +106,11 @@ class Oturum:
             self.veri.pop("sikisma", None)
         self.sakla()
 
+    def ayni_is(self, klasor: str) -> bool:
+        """Asistan aynı reponun başka klasörüne geçmiş olabilir; iş değişmemiştir."""
+        yer = str(Path(klasor).resolve())
+        return self.veri["cwd"] == yer or bool(self.proje) and projeyi_bul(self.depo, yer)[0] == self.proje
+
     def kayit_yolu(self) -> str:
         b = datetime.fromisoformat(self.veri["baslangic"])
         ad = f"{b:%Y-%m-%d-%H%M}-{dosya_adi(self.veri['istemci'], 20)}-{self.kimlik[:8]}.md"
@@ -132,6 +139,18 @@ class Oturum:
             self.veri["gitBakis"] = {"an": time.time(), "dosyalar": bulunan}
             self.sakla()
         return bulunan
+
+
+def eskileri_sil(depo: Depo) -> int:
+    """Uzun süredir dokunulmayan yerel oturum durumlarını siler; yoksa klasör sonsuza dek büyür."""
+    sinir, silinen = time.time() - YEREL_OMUR_GUN * 86400, 0
+    with os.scandir(depo.yerel("oturumlar", "x").parent) as girdiler:
+        for g in girdiler:
+            with contextlib.suppress(OSError):  # aynı anda başka oturum da siliyor olabilir
+                if re.fullmatch(r"[0-9a-f]{12}\.json|istemci-[0-9a-f]{20}", g.name) and g.stat().st_mtime < sinir:
+                    os.unlink(g.path)
+                    silinen += 1
+    return silinen
 
 
 def _isaret(depo: Depo, dis_kimlik: str) -> Path:
@@ -202,16 +221,20 @@ def acilis(depo: Depo, o: Oturum, uyari: str = "") -> str:
     )
     bolumler: list[str] = []
     uyarilar = [uyari] if uyari else []
+    kendi = depo.oku(o.kayit_yolu()) if o.kaydi_var() else None
+    if kendi:  # sohbet özetlendi ya da sürdürüldü: başkasının işinden önce kendi kaldığı yer
+        p = ["## Bu oturumda", kisalt(tek_satir(kendi.bolum("Ne yapıldı")), 500), "Kaldığın yer: " + kisalt(tek_satir(kendi.bolum("Sırada ne var")), 400)]
+        bolumler.append("\n\n".join(p))
     with Indeks(depo) as ind:
         if o.proje:
             p = [f"## Proje: {o.proje}" + (" (yeni, ilk kayıtta açılacak)" if o.veri["projeYeni"] else "")]
             if depo.var(kayit.durum_yolu(depo, o.proje)):
                 d = depo.oku(kayit.durum_yolu(depo, o.proje))
                 p.append(kisalt(tek_satir(d.bolum("Durum")), 600))
-                sirada = [s for s in d.bolum("Sırada").split("\n") if s.strip(" —")]
+                sirada = [s for s in d.bolum("Sırada").split("\n") if s.strip(" —") and f" · {o.kimlik[:8]})" not in s]
                 if sirada:
-                    p.append("Sırada:\n" + "\n".join(kisalt(s, 260) for s in sirada[:3]))
-            gunlukler = sorted(ind.hepsi("oturum", proje=o.proje), key=lambda k: k["kimlik"], reverse=True)
+                    p.append(("Öteki oturumlarda sırada:\n" if kendi else "Sırada:\n") + "\n".join(kisalt(s, 260) for s in sirada[:3]))
+            gunlukler = sorted((k for k in ind.hepsi("oturum", proje=o.proje) if k["yol"] != o.kayit_yolu()), key=lambda k: k["kimlik"], reverse=True)
             if gunlukler:
                 g = depo.oku(gunlukler[0]["yol"])
                 yapilan, takilan = tek_satir(g.bolum("Ne yapıldı")), tek_satir(g.bolum("Nerede takıldı"))

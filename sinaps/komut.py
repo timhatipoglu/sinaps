@@ -33,15 +33,18 @@ def _ayristirici() -> argparse.ArgumentParser:
     ekle("kaldir", "asistan bağlantılarını geri al", ("--dene", acik), kasa=False)
     ekle("baglam", "açılış paketini göster", ("--cwd", {"default": os.getcwd()}), ("--istemci", {"default": "elle"}))
     ekle("ara", "hafızada ara", ("sorgu", {"nargs": "+"}), ("--tur", {}), ("--gecersizler", acik), ("-n", {"type": int, "default": 6}))
+    ekle("oku", "bir kaydın tamamını göster", ("kimlik", {}))
     for tur, gerekce in (("karar", "--neden"), ("ders", "--baglam")):
         ekle(tur, f"{tur} kaydet", (f"--{tur}", {"required": True, "dest": "baslik"}), (gerekce, {"required": True, "dest": "gerekce"}),
              ("--anahtar", {"required": True, "help": "virgülle ayır"}), ("--proje", {}), ("--gecersiz-kilar", {"default": ""}))
     ekle("bagla", "iki kaydı bağla", ("kaynak", {}), ("hedef", {}), ("--tur", {"default": "ilgili"}), ("--neden", {"required": True}))
     ekle("gecersiz", "eskiyen kaydı geçersiz say", ("eski", {}), ("--yeni", {}), ("--neden", {"default": ""}))
     ekle("kapat", "oturumu kaydet (JSON okur)", ("--kimlik", {"required": True}), ("--girdi", {"default": "-"}))
-    ekle("esitle", "uzak repoyla eşitle", ("--yon", {"choices": ["cek", "gonder", "ikisi"], "default": "ikisi"}))
+    ekle("esitle", "uzak repoyla eşitle", ("--yon", {"choices": ["cek", "gonder", "ikisi"], "default": "ikisi"}), ("--sessiz", {**acik, "help": argparse.SUPPRESS}))
     ekle("harita", "bağları gezilebilir haritada göster", ("--cikti", {"help": "HTML dosyasının yeri"}), ("--ac", {**acik, "help": "tarayıcıda aç"}))
-    ekle("saglik", "hafızanın durumunu ölç")
+    ekle("saglik", "hafızanın ve bağlantıların durumunu ölç")
+    ekle("yedekle", "kasayı tek dosya olarak yedekle", ("--yer", {"required": True, "help": "yedeğin yazılacağı klasör, ör. dış disk"}),
+         ("--hepsi", {**acik, "help": "elle yazılmış notları da önce kaydet"}))
     ekle("denetle", "çelişen, tekrarlanan ve eskiyen kayıtları bul", ("--cwd", {"default": os.getcwd()}), ("--hepsi", {**acik, "help": "yalnız bu proje değil, bütün kasa"}),
          ("--dogrulanan", {"default": "", "help": "hâlâ doğru olan kayıtlar, virgülle ayır"}), ("-n", {"type": int, "default": 5}))
     ekle("geri-al", "bir yazmayı geri al; commit verilmezse son yazmaları listele", ("commit", {"nargs": "?"}))
@@ -52,7 +55,7 @@ def _ayristirici() -> argparse.ArgumentParser:
 
 
 def _isle(a: argparse.Namespace):
-    from . import denetim, esitle, geri, harita, kayit, kurulum, mcp, oturum, saglik
+    from . import denetim, esitle, geri, harita, kayit, kurulum, mcp, oturum, saglik, yedek
     from .depo import Depo
 
     if a.komut in ("kur", "kaldir"):
@@ -75,14 +78,23 @@ def _isle(a: argparse.Namespace):
             with sys.stdin if a.girdi == "-" else open(a.girdi, encoding="utf-8") as d:
                 return mcp.cagir(a.kasa, "kapat", {**json.load(d), "kimlik": a.kimlik})
         case "esitle":
-            return esitle.esitle(depo, a.yon)
+            s = esitle.esitle(depo, a.yon)
+            if a.sessiz and s["durum"] not in ("tamam", "uzak-yok"):
+                saglik.hata_yaz(depo, "eşitleme", s["mesaj"])
+            return s
+        case "oku":
+            return mcp.oku(depo, a.kimlik)
+        case "yedekle":
+            if a.hepsi and (engel := esitle.yereli_kaydet(depo)):
+                raise ValueError(engel)
+            return yedek.yedekle(depo, a.yer)
         case "harita":
             yol = harita.ciz(depo, a.cikti)
             if a.ac:
                 webbrowser.open(yol.as_uri())
             return f"Harita: {yol}"
         case "saglik":
-            return saglik.olc(depo)
+            return saglik.olc(depo, kurulum.sorunlar(depo.kok))
         case "denetle":
             if a.dogrulanan:
                 return denetim.dogrula(depo, _virgullu(a.dogrulanan))
