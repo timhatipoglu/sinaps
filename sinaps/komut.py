@@ -29,7 +29,7 @@ def _ayristirici() -> argparse.ArgumentParser:
 
     acik = {"action": "store_true"}
     ekle("kur", "kasayı hazırla, asistanları bağla", ("--dene", {**acik, "help": "yalnız ne yapılacağını göster"}),
-         ("--uzak", {"help": "eşitleme için özel git reposu"}), ("--istemci", {"action": "append", "choices": ["claude", "codex", "cursor"]}))
+         ("--uzak", {"help": "eşitleme için özel git reposu"}), ("--istemci", {"action": "append", "choices": ["claude", "codex", "cursor", "antigravity"]}))
     ekle("kaldir", "asistan bağlantılarını geri al", ("--dene", acik), kasa=False)
     ekle("baglam", "açılış paketini göster", ("--cwd", {"default": os.getcwd()}), ("--istemci", {"default": "elle"}))
     ekle("ara", "hafızada ara", ("sorgu", {"nargs": "+"}), ("--tur", {}), ("--gecersizler", acik), ("-n", {"type": int, "default": 6}))

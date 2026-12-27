@@ -21,7 +21,10 @@ from .surum import Repo, adressiz
 
 YEDEK = ".sinaps-yedek"
 BETIK = Path(__file__).resolve().parents[1] / "sinaps.py"
-ISTEMCILER = ("claude", "codex", "cursor")
+ISTEMCILER = ("claude", "codex", "cursor", "antigravity")
+# Kancası olmayan, sunucuyu bir JSON dosyasından okuyan istemciler: (biri varsa kurulu sayılan klasörler, ayar dosyası)
+JSON_ISTEMCILER = {"cursor": ((".cursor",), ".cursor/mcp.json"),
+                   "antigravity": ((".gemini/config", ".gemini/antigravity"), ".gemini/config/mcp_config.json")}
 # İstemcinin olayı → (sinaps olayı, saniye olarak süre sınırı)
 KANCALAR = {"SessionStart": ("oturum-basi", 20), "UserPromptSubmit": ("mesaj", 10), "Stop": ("dur", 10),
             "PreCompact": ("sikisma", 20), "SessionEnd": ("oturum-sonu", 20)}
@@ -130,7 +133,10 @@ class Kurulum:
             eklenen.append(ayarlar.DOSYA)
         self.yap("Git: yalnız yukarıdaki dosyalar kaydedilir, kendi notların olduğu gibi kalır", self._git, yer, eklenen, uzak)
         for ad in istemciler:
-            getattr(self, f"_{ad}")(yer)
+            if ad in JSON_ISTEMCILER:
+                self._json_istemci(ad, yer)
+            else:
+                getattr(self, f"_{ad}")(yer)
         self.elle.append("MCP destekleyen başka bir araç için sunucu komutu: " + _yazim(self._sunucu(yer)))
         self.elle.append("Açık asistanları kapatıp yeniden aç.")
         return self.rapor()
@@ -202,10 +208,11 @@ class Kurulum:
             self._kancalar(self.ev / ".codex" / "hooks.json", yer, "codex")
             self.elle.append("Codex'te `/hooks` yazıp yeni kancalara izin ver.")
 
-    def _cursor(self, yer: Path) -> None:
-        if (self.ev / ".cursor").is_dir():
+    def _json_istemci(self, ad: str, yer: Path) -> None:
+        klasorler, dosya = JSON_ISTEMCILER[ad]
+        if any((self.ev / k).is_dir() for k in klasorler):
             komut, *arg = self._sunucu(yer)
-            self.yap("cursor: hafıza araçları (kanca desteği yok, asistan `baglam`ı kendi çağırır)", _json_degistir, self.ev / ".cursor" / "mcp.json",
+            self.yap(f"{ad}: hafıza araçları (kanca desteği yok, asistan `baglam`ı kendi çağırır)", _json_degistir, self.ev / dosya,
                      lambda v: {**v, "mcpServers": {**v.get("mcpServers", {}), "sinaps": {"command": komut, "args": arg}}})
 
     # ------------------------------------------------------------ kaldır
@@ -214,10 +221,10 @@ class Kurulum:
         for dosya in (self.ev / ".claude" / "settings.json", self.ev / ".codex" / "hooks.json"):
             if dosya.exists():
                 self.yap(f"kancalar çıkarılır: {dosya}", _json_degistir, dosya, kancalari_cikar)
-        cursor = self.ev / ".cursor" / "mcp.json"
-        if cursor.exists():
-            self.yap(f"sunucu çıkarılır: {cursor}", _json_degistir, cursor,
-                     lambda v: {**v, "mcpServers": {a: s for a, s in v.get("mcpServers", {}).items() if a != "sinaps"}})
+        for _, dosya in JSON_ISTEMCILER.values():
+            if (self.ev / dosya).exists():
+                self.yap(f"sunucu çıkarılır: {self.ev / dosya}", _json_degistir, self.ev / dosya,
+                         lambda v: {**v, "mcpServers": {a: s for a, s in v.get("mcpServers", {}).items() if a != "sinaps"}})
         for arac, *kapsam in (("claude", "-s", "user"), ("codex",)):
             if self.bul(arac):
                 self.yap(f"{arac}: hafıza araçları çıkarılır", self.dis_komut, [arac, "mcp", "remove", "sinaps", *kapsam])

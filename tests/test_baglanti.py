@@ -82,6 +82,26 @@ class KurulumTesti(Zemin):
         self.assertEqual(set(json.loads(cursor.read_text())["mcpServers"]), {"baska"})
         self.assertTrue((self.yer / "yeni/SINAPS.md").exists())
 
+    def test_antigravity(self):
+        dosya = self.yer / "ev/.gemini/config/mcp_config.json"
+        (self.yer / "ev/.gemini").mkdir()  # yalnız Gemini CLI kurulu: Antigravity yok, dokunulmaz
+        self.kurulum().kur(str(self.yer / "yeni"))
+        self.assertFalse(dosya.exists())
+        dosya.parent.mkdir()
+        dosya.write_text('{"mcpServers": {"baska": {"serverUrl": "u"}}}')
+        for _ in range(2):
+            self.kurulum().kur(str(self.yer / "yeni"))
+        v = json.loads(dosya.read_text())["mcpServers"]
+        self.assertEqual(v["baska"], {"serverUrl": "u"})
+        self.assertEqual((v["sinaps"]["command"], v["sinaps"]["args"][1:]), ("/py", ["mcp", "--kasa", str(self.yer / "yeni")]))
+        self.kurulum().kaldir()
+        self.assertEqual(set(json.loads(dosya.read_text())["mcpServers"]), {"baska"})
+
+    def test_antigravity_ayari_yoksa_acilir(self):
+        (self.yer / "ev/.gemini/antigravity").mkdir(parents=True)
+        self.kurulum().kur(str(self.yer / "yeni"), istemciler=("antigravity",))
+        self.assertIn("sinaps", json.loads((self.yer / "ev/.gemini/config/mcp_config.json").read_text())["mcpServers"])
+
     def test_var_olan_kasa(self):
         k = self.yer / "obsidian"
         k.mkdir()

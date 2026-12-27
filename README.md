@@ -22,23 +22,45 @@ Python 3.11+ ve git. Başka paket yoktur.
 ## Kurulum
 
 ```bash
+git clone https://github.com/timhatipoglu/sinaps.git
+cd sinaps
 python3 sinaps.py kur --kasa ~/beyin --dene
 ```
 
 `--dene` hiçbir şey yazmadan yapılacakları listeler. Listeyi uygun bulursan aynı komutu `--dene` olmadan çalıştır. Değiştirilen her ayar dosyasının yedeği yanına alınır; `python3 sinaps.py kaldir` ayarları temizler, kasaya dokunmaz.
 
+| Asistan | Bağlantı |
+|---|---|
+| Claude Code, Codex | Kurulum bağlar. Oturum başı, ileti ve oturum sonu kendiliğinden işlenir. |
+| Cursor, Antigravity | Kurulum bağlar. Kanca yoktur; asistan hafıza araçlarını kendi çağırır. |
+| MCP destekleyen başka araçlar, yerel model uygulamaları | Kurulumun sonunda yazılan sunucu komutunu aracın MCP ayarına ekle. |
+
+Program klasörünü sonradan taşırsan `kur` komutunu yeniden çalıştır; asistanlar programı bulunduğu yerden açar.
+
+## Güncelleme
+
+Program klasöründe:
+
+```bash
+git pull
+```
+
+Sonra açık asistanları kapatıp yeniden aç. Program ile kasa ayrı depolar olduğu için kayıtlarına dokunulmaz. Yeni sürüm yeni bir asistan desteği getirdiyse `kur` komutunu aynı kasayla yeniden çalıştır; var olan ayarların ve kayıtların korunur.
+
+Güncelleme alabilmek için programı kendi hesabına kopyalama (fork), doğrudan bu depodan indir. Özel olması gereken program değil, kasandır.
+
 ## Birden çok bilgisayar
 
 Program ile hafıza ayrı yerlerde durur. Bu depo yalnız programdır; kayıtların kasada, kendi **özel** git deponda yaşar. Kasanı herkese açık bir depoya koyma.
 
-İlk bilgisayarda kasayı özel depoya bağla:
+GitHub'da kendi hesabında boş ve **private** bir depo aç (README ekleme). İlk bilgisayarda kasayı ona bağla:
 
 ```bash
 python3 sinaps.py kur --kasa ~/beyin --uzak <özel-depo-adresi>
 python3 sinaps.py esitle --kasa ~/beyin
 ```
 
-Öteki bilgisayarda aynı kurulum komutunu çalıştır. Kasa klasörü yoksa bütün kayıtlar uzak depodan indirilir, hafıza sıfırdan başlamaz. Windows'ta `python3` yerine `py` yazılır.
+Öteki bilgisayarda programı yine bu depodan indir ve aynı kurulum komutunu çalıştır. Kasa klasörü yoksa bütün kayıtlar uzak depodan indirilir, hafıza sıfırdan başlamaz. Windows'ta `python3` yerine `py` yazılır.
 
 Sonrası kendiliğinden yürür: oturum açılırken öteki bilgisayarda yazılanlar alınır, oturum kapanırken bu bilgisayarda yazılanlar gönderilir. İki bilgisayar aynı anda yazabilir; aynı satır iki yerde değişmişse Sinaps birleştirmeyi geri alır ve sana söyler.
 
