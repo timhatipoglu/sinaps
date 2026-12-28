@@ -12,6 +12,7 @@ Kasa düz Markdown dosyalarından oluşan bir git deposudur. Obsidian ile açıl
 - **Bağlamı şişirmez.** Eski kayıt silinmez ama asistana da yığılmaz: açılış paketi en çok 3.000, tek ileti en çok 1.300, bütün oturum en çok 12.000 karakter ekler. İletiyle ilgili kayıt yoksa susar. Geçersiz kılınan kayıt kasada kalır, asistana yenisi gider.
 - **Uzun sohbette kopmaz.** Asistan sohbeti özetlemeden hemen önce son isteklerin ve değişen dosyalar kaydedilir, özetten sonra oturumun kendi kaldığı yerle birlikte geri verilir. İsteklerin metni yalnız o bilgisayarda kalır.
 - **Kendini sorgulatır.** `denetle` çelişen, tekrarlanan, dayanağı ya da dosyası kalmamış ve uzun süredir doğrulanmamış kayıtları, bir de hiç bağı olmayan kayıtların en yakınını listeler. Hiçbirini kendiliğinden değiştirmez.
+- **Haftayı toparlar.** `gozden-gecir` son yedi günde ne yapıldığını, hangi işlerin yarım kaldığını ve hangi kayıtların düzeltilmesi gerektiğini tek listede verir. Bir hafta geçince asistan bunu kendisi önerir; hiçbir kaydı sormadan değiştirmez. Başka bir oturumdan kalan iş bittiyse söylemen yeter; asistan onu `kapat` ile listeden düşürür.
 - **Yanlışı geri alır.** `geri-al` bir yazmayı eski hâline döndürür. Belge sonradan değişmişse dokunmaz ve nedenini söyler.
 - **Sessizce bozulmaz.** Asistan bağlantısı koparsa, arka planda hata olursa ya da kasanın yedeği eskirse `saglik` söyler.
 
@@ -39,13 +40,16 @@ Program klasörünü sonradan taşırsan `kur` komutunu yeniden çalıştır; as
 
 ## Güncelleme
 
-Program klasöründe:
+1. Açık asistanlarını kapat. Açık kalan asistan eski sürümle yazmayı sürdürür ve sıradaki işler listesini kısaltabilir.
+2. Tek bir asistana "Sinaps'ı güncelle" yaz ya da program klasöründe şunu çalıştır:
 
 ```bash
 git pull
 ```
 
-Sonra açık asistanları kapatıp yeniden aç. Program ile kasa ayrı depolar olduğu için kayıtlarına dokunulmaz. Yeni sürüm yeni bir asistan desteği getirdiyse `kur` komutunu aynı kasayla yeniden çalıştır; var olan ayarların ve kayıtların korunur.
+3. O asistanı da kapatıp yeniden aç; yeni araçlar ancak o zaman görünür.
+
+Aynı kasayı birkaç bilgisayarda kullanıyorsan hepsini güncelle. Program ile kasa ayrı depolar olduğu için kayıtlarına dokunulmaz. Yeni sürüm yeni bir asistan desteği getirdiyse `kur` komutunu aynı kasayla yeniden çalıştır; var olan ayarların ve kayıtların korunur.
 
 Güncelleme alabilmek için programı kendi hesabına kopyalama (fork), doğrudan bu depodan indir. Özel olması gereken program değil, kasandır.
 
@@ -85,6 +89,8 @@ Bütün geçmiş tek dosyaya yazılır ve doğrulanır; klasörde kasanın en ye
 | `karar`, `ders` | Gerekçeli kayıt yazar |
 | `bagla` | İki kaydı türü ve nedeniyle bağlar |
 | `gecersiz` | Eskiyen kaydı işaretler |
+| `zaman --gun 3` | Son günlerde ne yapıldığını gösterir; `--kimlik` ile bir kaydın öncesini ve sonrasını |
+| `gozden-gecir` | Haftalık gözden geçirme: ne oldu, ne yarım kaldı, ne düzeltilmeli |
 | `denetle` | Şüpheli kayıtları listeler; `--dogrulanan` hâlâ doğru olanı işaretler |
 | `geri-al` | Son yazmaları listeler, commit verilirse onu geri alır |
 | `harita --ac` | Zihin haritasını çizer ve açar |

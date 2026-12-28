@@ -21,8 +21,8 @@ from .surum import Repo
 
 YEREL = ".sinaps"  # makineye özel: indeks, oturum durumu, harita. Git'e girmez.
 OZET = "INDEX.md"
+_WINDOWS = os.name == "nt"
 OZET_CIZGISI = "<!-- sinaps:liste (bu satırın altını motor üretir; üstünü sen yazabilirsin) -->"
-KILIT_OMRU = 120
 
 
 class DepoHatasi(RuntimeError):
@@ -39,6 +39,7 @@ class Depo:
         if not self.kok.is_dir():
             raise DepoHatasi(f"Kasa bulunamadı: {self.kok}")
         self.repo = Repo(self.kok)
+        self._sirada = False
         self.ayari_yukle()
 
     # ------------------------------------------------------------ ayar ve yerler
@@ -113,26 +114,19 @@ class Depo:
         return temiz
 
     @contextlib.contextmanager
-    def sira(self, bekle: float = 8.0):
-        """Aynı anda tek yazar. Yarıda kalmış sürecin kilidi iki dakika sonra geçersiz sayılır."""
-        kilit = self.yerel("yazma.kilit")
-        son = time.monotonic() + bekle
-        while True:
-            try:
-                os.close(os.open(kilit, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-                break
-            except (FileExistsError, PermissionError):
-                with contextlib.suppress(OSError):
-                    if time.time() - kilit.stat().st_mtime > KILIT_OMRU:
-                        kilit.unlink()
-                        continue
-            if time.monotonic() > son:
-                raise DepoHatasi("Kasaya şu an başka bir oturum yazıyor; biraz sonra yeniden dene.")
-            time.sleep(0.05)
-        try:
+    def sira(self, bekle: float = 15.0):
+        """Aynı anda tek yazar. Okuyup değiştiren iş, okumayı da bunun içinde yapar; iç içe çağrılabilir."""
+        if self._sirada:
             yield
-        finally:
-            kilit.unlink(missing_ok=True)
+            return
+        with kilitle(self.yerel("yazma.sira"), bekle) as alindi:
+            if not alindi:
+                raise DepoHatasi("Kasaya şu an başka bir oturum yazıyor; biraz sonra yeniden dene.")
+            self._sirada = True
+            try:
+                yield
+            finally:
+                self._sirada = False
 
     def yaz(self, dosyalar: dict[str, str], ileti: str, *, yeni: tuple[str, ...] = ()) -> tuple[str | None, list[str]]:
         """Dosyaları tek commit'te yazar; (commit, uyarılar) döner.
@@ -145,10 +139,11 @@ class Depo:
         for yol, metin in dosyalar.items():
             temiz = self.yol_denetle(yol)
             uyarilar += denetle(metin, self.ayar["kisiselVeri"])
-            if yol in yeni and (self.kok / temiz).exists():
-                raise DepoHatasi(f"Bu adda bir belge zaten var: {temiz}")
             hazir[temiz] = metin.rstrip("\n") + "\n"
         with self.sira():
+            for temiz in map(self.yol_denetle, yeni):
+                if (self.kok / temiz).exists():
+                    raise DepoHatasi(f"Bu adda bir belge zaten var: {temiz}")
             for yol, metin in hazir.items():
                 degistir(self.kok / yol, metin)
             ozetler = self.ozetle({str(PurePosixPath(y).parent) for y in hazir})
@@ -201,6 +196,33 @@ class Depo:
         return degisen
 
 
+@contextlib.contextmanager
+def kilitle(dosya: Path, bekle: float):
+    """İşletim sistemi kilidi; alınıp alınmadığını verir. Tutan süreç ölürse kilit kendiliğinden düşer, dosya kalır."""
+    fd = os.open(dosya, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        son, alindi = time.monotonic() + bekle, False
+        while not alindi:
+            try:
+                if _WINDOWS:
+                    import msvcrt
+
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                alindi = True
+            except (BlockingIOError, PermissionError):
+                if time.monotonic() > son:
+                    break
+                time.sleep(0.05)
+        yield alindi
+    finally:
+        os.close(fd)  # kilidi de bırakır
+
+
 def degistir(hedef: Path, metin: str, izin: int | None = None) -> None:
     """Dosyayı bölünmeden değiştirir: okuyan ya eskisini ya yenisini görür."""
     hedef.parent.mkdir(parents=True, exist_ok=True)
@@ -210,7 +232,14 @@ def degistir(hedef: Path, metin: str, izin: int | None = None) -> None:
             d.write(metin)
         if izin is not None:
             os.chmod(ara, izin)
-        os.replace(ara, hedef)
+        for kalan in range(8, -1, -1):
+            try:
+                os.replace(ara, hedef)
+                break
+            except PermissionError:  # Windows'ta virüs tarayıcı ya da Obsidian dosyayı kısa süre tutabilir
+                if not _WINDOWS or not kalan:
+                    raise
+                time.sleep(0.04)
     finally:
         ara.unlink(missing_ok=True)
 

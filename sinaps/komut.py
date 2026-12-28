@@ -32,7 +32,8 @@ def _ayristirici() -> argparse.ArgumentParser:
          ("--uzak", {"help": "eşitleme için özel git reposu"}), ("--istemci", {"action": "append", "choices": ["claude", "codex", "cursor", "antigravity"]}))
     ekle("kaldir", "asistan bağlantılarını geri al", ("--dene", acik), kasa=False)
     ekle("baglam", "açılış paketini göster", ("--cwd", {"default": os.getcwd()}), ("--istemci", {"default": "elle"}))
-    ekle("ara", "hafızada ara", ("sorgu", {"nargs": "+"}), ("--tur", {}), ("--gecersizler", acik), ("-n", {"type": int, "default": 6}))
+    ekle("ara", "hafızada ara", ("sorgu", {"nargs": "+"}), ("--tur", {}), ("--gecersizler", acik), ("-n", {"type": int, "default": 6}),
+         ("--yalniz-proje", {**acik, "help": "yalnız bu klasörün projesi ve genel kayıtlar"}), ("--cwd", {}))
     ekle("oku", "bir kaydın tamamını göster", ("kimlik", {}))
     for tur, gerekce in (("karar", "--neden"), ("ders", "--baglam")):
         ekle(tur, f"{tur} kaydet", (f"--{tur}", {"required": True, "dest": "baslik"}), (gerekce, {"required": True, "dest": "gerekce"}),
@@ -47,6 +48,9 @@ def _ayristirici() -> argparse.ArgumentParser:
          ("--hepsi", {**acik, "help": "elle yazılmış notları da önce kaydet"}))
     ekle("denetle", "çelişen, tekrarlanan ve eskiyen kayıtları bul", ("--cwd", {"default": os.getcwd()}), ("--hepsi", {**acik, "help": "yalnız bu proje değil, bütün kasa"}),
          ("--dogrulanan", {"default": "", "help": "hâlâ doğru olan kayıtlar, virgülle ayır"}), ("-n", {"type": int, "default": 5}))
+    ekle("zaman", "son günlerde ne oldu; --kimlik ile bir kaydın öncesi ve sonrası", ("--gun", {"type": int, "default": 7}), ("--kimlik", {}),
+         ("--cwd", {"help": "yalnız bu klasörün projesi"}), ("-n", {"type": int, "default": 5}))
+    ekle("gozden-gecir", "haftalık gözden geçirme: ne oldu, ne yarım kaldı, ne düzeltilmeli", ("--gun", {"type": int, "default": 7}), ("-n", {"type": int, "default": 3}))
     ekle("geri-al", "bir yazmayı geri al; commit verilmezse son yazmaları listele", ("commit", {"nargs": "?"}))
     ekle("ozet", "klasör özetlerini yenile")
     ekle("mcp", "MCP sunucusu")
@@ -63,7 +67,10 @@ def _isle(a: argparse.Namespace):
         s = k.kur(a.kasa, a.uzak, a.istemci or kurulum.ISTEMCILER) if a.komut == "kur" else k.kaldir()
         return "\n".join((["Deneme: hiçbir şey değiştirilmedi."] if a.dene else []) + s["adimlar"] + ["", "Sana kalanlar:"] + [f"- {e}" for e in s["elle"]])
     if a.komut == "ara":
-        return mcp.cagir(a.kasa, "ara", {"sorgu": " ".join(a.sorgu), "tur": a.tur, "gecersizler": a.gecersizler, "n": a.n})
+        return mcp.cagir(a.kasa, "ara", {"sorgu": " ".join(a.sorgu), "tur": a.tur, "gecersizler": a.gecersizler, "n": a.n,
+                                         "yalniz_proje": a.yalniz_proje, "cwd": a.cwd or (os.getcwd() if a.yalniz_proje else None)})
+    if a.komut in ("zaman", "gozden-gecir"):
+        return mcp.cagir(a.kasa, a.komut.replace("-", "_"), {ad: getattr(a, ad, None) for ad in ("gun", "kimlik", "cwd", "n")})
     depo = Depo(a.kasa)
     match a.komut:
         case "baglam":

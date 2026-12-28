@@ -1,10 +1,12 @@
+import os
 import unittest
 
 from tests.ortak import Zemin, git
 
 from sinaps.belge import Belge, bag_satiri
-from sinaps.depo import OZET, OZET_CIZGISI, DepoHatasi, YolYasak
+from sinaps.depo import OZET, OZET_CIZGISI, Depo, DepoHatasi, YolYasak
 from sinaps.dil import dosya_adi, katla, kok, sozcukler
+from sinaps.indeks import DOSYA
 from sinaps.gizlilik import GizliVeri, denetle, iban_mi, kart_mi, kisisel, sirlar, tc_mi
 from sinaps.surum import adressiz, uzak_anahtari
 
@@ -146,13 +148,16 @@ class DepoYazma(Zemin):
 
     def test_kilit_beklenir(self):
         with self.depo.sira(), self.assertRaises(DepoHatasi):
-            with self.depo.sira(bekle=0.1):
+            with Depo(self.depo.kok).sira(bekle=0.1):
                 pass
+        with self.depo.sira(), self.depo.sira():  # aynı işin içinde yeniden istenebilir
+            pass
         self.depo.yaz({"notlar/a.md": "x"}, "m")
 
+    @unittest.skipIf(os.name == "nt", "Windows'ta grup ve diğer izinleri yoktur; klasör kullanıcının profilindedir")
     def test_yerel_dosyalar_yalniz_kullaniciya_acik(self):
         self.arac("ara", sorgu="su")
-        self.assertEqual((self.depo.kok / ".sinaps/indeks.db").stat().st_mode & 0o077, 0)
+        self.assertEqual((self.depo.kok / f".sinaps/{DOSYA}").stat().st_mode & 0o077, 0)
         self.assertEqual((self.depo.kok / ".sinaps").stat().st_mode & 0o077, 0)
 
 

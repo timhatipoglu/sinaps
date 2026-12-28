@@ -41,14 +41,15 @@ def yaz(
     if len(anahtar) < 2:
         raise KayitHatasi("En az iki anahtar sözcük gerekli: bu bilgiyi arayan biri başlıkta geçmeyen hangi sözcükleri yazardı?")
 
-    with Indeks(depo) as ind:
+    with depo.sira(), Indeks(depo) as ind:
         ayni = next((k for k in ind.hepsi(tur, proje=proje, gecerli=True) if katla(k["baslik"]) == katla(baslik)), None)
         if ayni:
             return {"kimlik": ayni["kimlik"], "dosya": ayni["yol"], "yeni": False, "not": "Bu başlıkla geçerli bir kayıt zaten var."}
         eskiler = [bul(ind, k, (tur,)) for k in yerini_aldigi or []]
         bag_satirlari = [_bag_hazirla(ind, b) for b in baglar or []]
 
-        bugun = depo.simdi().strftime("%Y-%m-%d")
+        an = depo.simdi()
+        bugun = f"{an:%Y-%m-%d}"
         kimlik = f"{bugun}-{dosya_adi(baslik, 40)}-{secrets.token_hex(2)}"
         if proje:
             yol = depo.yeri("projeler", proje, klasor, kimlik + ".md")
@@ -56,7 +57,7 @@ def yaz(
             yol = depo.yeri("kararlar" if tur == "karar" else "notlar", *(["dersler"] if tur == "ders" else []), kimlik + ".md")
         b = Belge(
             {
-                "title": baslik, "type": tur, "durum": "aktif", "proje": proje, "created": bugun, "anahtar": anahtar,
+                "title": baslik, "type": tur, "durum": "aktif", "proje": proje, "created": bugun, "an": an.isoformat(), "anahtar": anahtar,
                 "gecersiz_kilar": [e["kimlik"] for e in eskiler] or None, "istemci": istemci or None, "oturum": oturum or None,
             },
             f"# {baslik}\n",
@@ -98,30 +99,32 @@ def proje_belgesi(proje: str, gun: str) -> Belge:
 
 def gecersiz(depo: Depo, eski: str, yeni: str | None = None, neden: str = "") -> dict:
     """Kaydı emekliye ayırır: dosya kalır, aramadan ve açılış paketinden düşer."""
-    with Indeks(depo) as ind:
-        e = bul(ind, eski)
-        y = bul(ind, yeni) if yeni else None
-    if y and y["kimlik"] == e["kimlik"]:
-        raise KayitHatasi("Bir kayıt kendi yerini alamaz.")
-    if not y and len(tek_satir(neden)) < 10:
-        raise KayitHatasi("Yerini alan kayıt yoksa neden geçersiz olduğunu yaz.")
-    if e["durum"] == "gecersiz":
-        return {"kimlik": e["kimlik"], "degisti": False}
-    b = _emekli(depo.oku(e["yol"]), depo.simdi().strftime("%Y-%m-%d"), y and y["kimlik"], neden)
-    sha, _ = depo.yaz({e["yol"]: b.metin()}, f"sinaps: geçersiz · {kisalt(e['baslik'], 60)}")
+    with depo.sira():
+        with Indeks(depo) as ind:
+            e = bul(ind, eski)
+            y = bul(ind, yeni) if yeni else None
+        if y and y["kimlik"] == e["kimlik"]:
+            raise KayitHatasi("Bir kayıt kendi yerini alamaz.")
+        if not y and len(tek_satir(neden)) < 10:
+            raise KayitHatasi("Yerini alan kayıt yoksa neden geçersiz olduğunu yaz.")
+        if e["durum"] == "gecersiz":
+            return {"kimlik": e["kimlik"], "degisti": False}
+        b = _emekli(depo.oku(e["yol"]), depo.simdi().strftime("%Y-%m-%d"), y and y["kimlik"], neden)
+        sha, _ = depo.yaz({e["yol"]: b.metin()}, f"sinaps: geçersiz · {kisalt(e['baslik'], 60)}")
     return {"kimlik": e["kimlik"], "degisti": True, "commit": sha}
 
 
 def bagla(depo: Depo, kaynak: str, hedef: str, tur: str, neden: str) -> dict:
     """İki kaydı nedeniyle bağlar. Bağ kaynağın dosyasında durur, iki yönden de izlenir."""
-    with Indeks(depo) as ind:
-        k = bul(ind, kaynak)
-        satir = _bag_hazirla(ind, {"kimlik": hedef, "tur": tur, "neden": neden}, k["kimlik"])
-    b = depo.oku(k["yol"])
-    yeni_hedef = satir.split("[[")[1].split("]]")[0]
-    kalan = [bag_satiri(t, h, n) for t, h, n in b.baglar() if h != yeni_hedef]  # aynı hedefe ikinci bağ eskisini günceller
-    b.bolum_koy("Bağlar", "\n".join([*kalan, satir]))
-    sha, _ = depo.yaz({k["yol"]: b.metin()}, f"sinaps: bağ · {kisalt(k['baslik'], 60)}")
+    with depo.sira():
+        with Indeks(depo) as ind:
+            k = bul(ind, kaynak)
+            satir = _bag_hazirla(ind, {"kimlik": hedef, "tur": tur, "neden": neden}, k["kimlik"])
+        b = depo.oku(k["yol"])
+        yeni_hedef = satir.split("[[")[1].split("]]")[0]
+        kalan = [bag_satiri(t, h, n) for t, h, n in b.baglar() if h != yeni_hedef]  # aynı hedefe ikinci bağ eskisini günceller
+        b.bolum_koy("Bağlar", "\n".join([*kalan, satir]))
+        sha, _ = depo.yaz({k["yol"]: b.metin()}, f"sinaps: bağ · {kisalt(k['baslik'], 60)}")
     return {"kaynak": k["kimlik"], "hedef": yeni_hedef, "tur": tur, "commit": sha}
 
 

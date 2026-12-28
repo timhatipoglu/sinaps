@@ -192,7 +192,7 @@ class Kurulum:
         def ekle(v: dict) -> dict:
             v = kancalari_cikar(v)
             for olay, (ad, sure) in KANCALAR.items():
-                komut = f'"{self.python}" "{BETIK}" kanca {ad} --kasa "{yer}" --istemci {istemci}'
+                komut = f"{_tirnakla(self.python)} {_tirnakla(BETIK)} kanca {ad} --kasa {_tirnakla(yer)} --istemci {istemci}"
                 v.setdefault("hooks", {}).setdefault(olay, []).append({"hooks": [{"type": "command", "command": komut, "timeout": sure}]})
             return v
 
@@ -209,10 +209,9 @@ class Kurulum:
             self.elle.append("Codex'te `/hooks` yazıp yeni kancalara izin ver.")
 
     def _json_istemci(self, ad: str, yer: Path) -> None:
-        klasorler, dosya = JSON_ISTEMCILER[ad]
-        if any((self.ev / k).is_dir() for k in klasorler):
-            komut, *arg = self._sunucu(yer)
-            self.yap(f"{ad}: hafıza araçları (kanca desteği yok, asistan `baglam`ı kendi çağırır)", _json_degistir, self.ev / dosya,
+        komut, *arg = self._sunucu(yer)
+        for dosya in _json_dosyalari(self.ev, ad):
+            self.yap(f"{ad}: hafıza araçları (kanca desteği yok, asistan `baglam`ı kendi çağırır)", _json_degistir, dosya,
                      lambda v: {**v, "mcpServers": {**v.get("mcpServers", {}), "sinaps": {"command": komut, "args": arg}}})
 
     # ------------------------------------------------------------ kaldır
@@ -221,9 +220,9 @@ class Kurulum:
         for dosya in (self.ev / ".claude" / "settings.json", self.ev / ".codex" / "hooks.json"):
             if dosya.exists():
                 self.yap(f"kancalar çıkarılır: {dosya}", _json_degistir, dosya, kancalari_cikar)
-        for _, dosya in JSON_ISTEMCILER.values():
-            if (self.ev / dosya).exists():
-                self.yap(f"sunucu çıkarılır: {self.ev / dosya}", _json_degistir, self.ev / dosya,
+        for dosya in (d for ad in JSON_ISTEMCILER for d in _json_dosyalari(self.ev, ad)):
+            if dosya.exists():
+                self.yap(f"sunucu çıkarılır: {dosya}", _json_degistir, dosya,
                          lambda v: {**v, "mcpServers": {a: s for a, s in v.get("mcpServers", {}).items() if a != "sinaps"}})
         for arac, *kapsam in (("claude", "-s", "user"), ("codex",)):
             if self.bul(arac):
@@ -249,13 +248,47 @@ def sorunlar(kasa: Path, ev: Path | None = None) -> list[str]:
         eksik = [olay for olay in KANCALAR if not komutlar.get(olay)]
         if eksik:
             bulunan.append(f"{ad}: kanca eksik ({', '.join(eksik)}); `kur` komutunu yeniden çalıştır.")
-        parcalar = {p for olay in komutlar.values() for k in olay for p in re.findall(r'"([^"]+)"', k)}
+        parcalar = {p for olay in komutlar.values() for k in olay for p in _tirnaktakiler(k)}
         olmayan = sorted(p for p in parcalar if not Path(p).exists())
         if olmayan:
             bulunan.append(f"{ad}: kancanın gösterdiği yer yok ({', '.join(olmayan)}); `kur` komutunu yeniden çalıştır.")
         elif parcalar and not any(Path(p).resolve() == Path(kasa).resolve() for p in parcalar):
             bulunan.append(f"{ad}: kancalar başka bir kasaya yazıyor.")
+    for ad in JSON_ISTEMCILER:
+        for dosya in _json_dosyalari(ev, ad):
+            try:
+                s = json.loads(dosya.read_text(encoding="utf-8")).get("mcpServers", {}).get("sinaps") if dosya.exists() else None
+                parcalar = [s["command"], *s["args"]] if s else []
+            except (OSError, ValueError, AttributeError, KeyError, TypeError) as h:
+                bulunan.append(f"{ad}: {dosya} okunamadı ({type(h).__name__}).")
+                continue
+            if not s:
+                bulunan.append(f"{ad}: hafıza araçları bağlı değil ({dosya}); `kur` komutunu yeniden çalıştır.")
+            elif not all(Path(p).exists() for p in parcalar[:2]):
+                bulunan.append(f"{ad}: sunucunun gösterdiği yer yok; `kur` komutunu yeniden çalıştır.")
+            elif Path(parcalar[-1]).resolve() != Path(kasa).resolve():
+                bulunan.append(f"{ad}: sunucu başka bir kasaya bağlı.")
     return bulunan
+
+
+def _json_dosyalari(ev: Path, ad: str) -> list[Path]:
+    """İstemcinin ayar dosyaları. Antigravity sürümüne göre iki yerden birini okur; ikisi de varsa ikisi de yazılır."""
+    klasorler, asil = JSON_ISTEMCILER[ad]
+    if not any((ev / k).is_dir() for k in klasorler):
+        return []
+    var = [ev / k / Path(asil).name for k in klasorler if (ev / k / Path(asil).name).exists()]
+    return list({d.resolve(): d for d in var}.values()) or [ev / asil]
+
+
+def _tirnakla(yol) -> str:
+    """Çift tırnak: Windows'ta hem cmd hem Git Bash ters bölüyü korur. Öteki sistemlerde kabuğun özel saydıkları kaçırılır."""
+    return f'"{yol}"' if sys.platform == "win32" else '"' + re.sub(r'([$`"\\])', r"\\\1", str(yol)) + '"'
+
+
+def _tirnaktakiler(komut: str) -> list[str]:
+    if sys.platform == "win32":
+        return re.findall(r'"([^"]+)"', komut)
+    return [re.sub(r"\\(.)", r"\1", p) for p in re.findall(r'"((?:[^"\\]|\\.)+)"', komut)]
 
 
 def _bizim(kanca: dict) -> bool:

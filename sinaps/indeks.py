@@ -10,20 +10,22 @@ import json
 import math
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
 from .belge import Belge
 from .depo import Depo
 from .dil import katla, kisalt, kok, sozcukler, tek_satir
 
-BICIM = 4
+BICIM = 5
+DOSYA = f"indeks-{BICIM}.db"  # güncellemeden sonra açık kalan eski sürüm kendi dosyasını kullanır, ikisi birbirini bozmaz
 BASLIK_AGIRLIGI = 3
 DOYUM, BOY_ETKISI = 1.4, 0.6  # BM25
 KAYIT_TURLERI = ("karar", "ders")
 
 _KURULUM = """
 CREATE TABLE kayit(no INTEGER PRIMARY KEY, yol TEXT UNIQUE, mt INTEGER, boy INTEGER, kimlik TEXT, tur TEXT, durum TEXT,
-  proje TEXT, tarih TEXT, baslik TEXT, ozet TEXT, yerine TEXT, anahtar TEXT, uzunluk INTEGER);
+  proje TEXT, tarih TEXT, an TEXT, guncel TEXT, baslik TEXT, ozet TEXT, yerine TEXT, anahtar TEXT, uzunluk INTEGER);
 CREATE INDEX kayit_kimlik ON kayit(kimlik);
 CREATE TABLE gecis(sozcuk TEXT, no INTEGER, siklik INTEGER, PRIMARY KEY(sozcuk, no)) WITHOUT ROWID;
 CREATE INDEX gecis_no ON gecis(no);
@@ -40,7 +42,7 @@ class Indeks:
         self.depo = depo
 
     def __enter__(self) -> "Indeks":
-        dosya = self.depo.yerel("indeks.db")
+        dosya = self.depo.yerel(DOSYA)
         try:
             self._ac(dosya)
         except sqlite3.DatabaseError as h:
@@ -116,9 +118,9 @@ class Indeks:
                     siklik[bicim] = siklik.get(bicim, 0) + agirlik
         ozet = tek_satir(b.bolum("Neden", "Bağlam", "Durum", "Ne yapıldı")) or tek_satir(b.ust.get("ozet") or "") or b.ilk_cumle()
         no = self.vt.execute(
-            "INSERT INTO kayit(yol,mt,boy,kimlik,tur,durum,proje,tarih,baslik,ozet,yerine,anahtar,uzunluk) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO kayit(yol,mt,boy,kimlik,tur,durum,proje,tarih,an,guncel,baslik,ozet,yerine,anahtar,uzunluk) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (yol, mt, boy, kimlik, tur, str(b.ust.get("durum") or ""), b.ust.get("proje"),
-             str(b.ust.get("created") or ""), baslik, kisalt(ozet, 260), b.ust.get("yerine"), json.dumps(anahtar, ensure_ascii=False),
+             str(b.ust.get("created") or ""), _utc(b.ust.get("an")), str(b.ust.get("updated") or b.ust.get("created") or ""), baslik, kisalt(ozet, 260), b.ust.get("yerine"), json.dumps(anahtar, ensure_ascii=False),
              max(1, sum(f for s, f in siklik.items() if s[0] not in "=~"))),
         ).lastrowid
         self.vt.executemany("INSERT INTO gecis VALUES(?,?,?)", [(s, no, f) for s, f in siklik.items()])
@@ -139,17 +141,23 @@ class Indeks:
             deger.append(proje)
         if gecerli:
             kosul.append("durum<>'gecersiz'")
-        sorgu = f"SELECT * FROM kayit WHERE {' AND '.join(kosul)} ORDER BY tarih DESC, kimlik DESC"
+        sorgu = f"SELECT * FROM kayit WHERE {' AND '.join(kosul)} ORDER BY tarih DESC, an DESC, kimlik DESC"
         return [dict(s) for s in self.vt.execute(sorgu, deger)]
 
     def bul(self, kimlik: str) -> dict | None:
-        """Kimlik, dosya yolu ya da [[bağlantı]] yazımıyla tek kayıt. Belirsizse None."""
+        """Kimlik, dosya yolu ya da [[bağlantı]] yazımıyla tek kayıt. Belirsizse None.
+
+        Yol verildiyse yalnız o dosya aranır; aynı adlı başka projenin dosyası yerine geçmez.
+        """
         ad = kimlik.strip().strip("[]").split("|")[0].replace("\\", "/").removesuffix(".md")
-        s = self.vt.execute("SELECT * FROM kayit WHERE yol=? OR kimlik=? LIMIT 2", (ad + ".md", ad.rsplit("/", 1)[-1])).fetchall()
+        ad = ad.removeprefix(self.depo.kok.as_posix() + "/").removeprefix("./")
+        s = self.vt.execute("SELECT * FROM kayit WHERE yol=?", (ad + ".md",)).fetchall()
+        if not s and "/" not in ad:
+            s = self.vt.execute("SELECT * FROM kayit WHERE kimlik=? LIMIT 2", (ad,)).fetchall()
         return dict(s[0]) if len(s) == 1 else None
 
-    def ara(self, sorgu: str, n: int = 6, *, turler: tuple[str, ...] = (), proje: str | None = None, gecersizler: bool = False) -> list[dict]:
-        """Sorguya en uygun kayıtlar.
+    def ara(self, sorgu: str, n: int = 6, *, turler: tuple[str, ...] = (), proje: str | None = None, yalniz: bool = False, gecersizler: bool = False) -> list[dict]:
+        """Sorguya en uygun kayıtlar. `proje` onun kayıtlarını öne alır; `yalniz` ise öteki projelerinkini hiç getirmez, genel kayıtlar kalır.
 
         `kapsam`: sorgudaki bilginin ne kadarının tuttuğu (0–1, seyrek sözcük daha çok sayılır).
         `tutan`: eşleşen ayrı sözcük sayısı; `baslikta`: bunların başlıkta ya da anahtarda geçenleri. Üçü, zayıf sonucu göstermemek için kullanılır.
@@ -161,6 +169,9 @@ class Indeks:
         if turler:
             kosul.append(f"tur IN ({','.join('?' * len(turler))})")
             deger += turler
+        if yalniz:
+            kosul.append("(proje IS NULL OR proje=?)")
+            deger.append(proje)
         if not gecersizler:
             kosul.append("durum<>'gecersiz'")
         kosul = " AND ".join(kosul)
@@ -255,6 +266,14 @@ class Indeks:
                     for (h,) in self.vt.execute("SELECT b.hedef FROM bag b JOIN kayit k ON k.no=b.no WHERE k.kimlik=?", (oturum,)).fetchall():
                         ekle(h, "oturum", "aynı oturumda yazıldı")
         return list(bulunan.values())
+
+
+def _utc(an) -> str:
+    """Saat dilimi farklı bilgisayarların yazdıkları da doğru sıralansın. Saati olmayan eski kayıtta boş."""
+    try:
+        return datetime.fromisoformat(str(an)).astimezone(timezone.utc).isoformat(timespec="microseconds")
+    except ValueError:
+        return ""
 
 
 def konusu(kayit: dict) -> str:

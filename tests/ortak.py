@@ -3,6 +3,7 @@
 import atexit
 import functools
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sinaps import kanca, kayit, mcp  # noqa: E402
 from sinaps.depo import Depo  # noqa: E402
 from sinaps.kurulum import Kurulum  # noqa: E402
+
+# Git her commit'ten sonra ayrık bir bakım süreci başlatır; geçici klasör silinirken içine yazıp testi düşürüyordu.
+os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="maintenance.auto", GIT_CONFIG_VALUE_0="false")
 
 BETIK = Path(__file__).resolve().parents[1] / "sinaps.py"
 GEREKCE = "Su saati yanlış okunduğu için fatura iki kez kesildi; tek kaynak sayaç kaydıdır."

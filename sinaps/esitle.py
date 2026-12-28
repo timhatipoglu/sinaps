@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .depo import OZET, Depo
+from .depo import OZET, Depo, kilitle
 from .gizlilik import GizliVeri, denetle
 from .surum import SurumHatasi, adressiz
 
@@ -23,6 +23,17 @@ def esitle(depo: Depo, yon: str = "ikisi", *, sure: float = 25) -> dict:
     r = depo.repo
     if not r.var() or not r.sor("remote", "get-url", "origin"):
         return _sonuc("uzak-yok", "Uzak repo tanımlı değil; `sinaps kur --uzak <adres>` ile özel bir repo bağla.")
+    if not r.dal():
+        return _sonuc("hata", f"Kasa bir dalda değil, eşitlenmedi. `git -C \"{depo.kok}\" switch main` ile dala dön.")
+    # Aynı anda tek eşitleme: gönderen sırasını bekler ki kendi kaydı da gitsin, açılıştaki çekme beklemez.
+    with kilitle(depo.yerel("esitleme.sira"), 1 if yon == "cek" else 90) as alindi:
+        if not alindi:
+            return _sonuc("tamam", "Başka bir oturum şu an eşitliyor.") if yon == "cek" else _sonuc("hata", "Başka bir eşitleme sürüyor; sonraki eşitlemede yeniden denenecek.")
+        return _esitle(depo, yon, sure)
+
+
+def _esitle(depo: Depo, yon: str, sure: float) -> dict:
+    r = depo.repo
     if yon != "cek":
         engel = yereli_kaydet(depo)
         if engel:

@@ -19,6 +19,7 @@ from .dil import katla, tek_satir
 # Bağ türü → insanın gördüğü ad. Yön önemlidir: "bu kayıt hedefe dayanır".
 BAG_TURLERI = {"dayanir": "dayanır", "gelistirir": "geliştirir", "celisir": "çelişir", "ilgili": "ilgili"}
 _BAG_SATIRI = re.compile(r"^- (\S+) \[\[([^\]|#]+)[^\]]*\]\](?: — (.*))?$")
+_KOD = re.compile(r" {0,3}(`{3,}|~{3,})(.*)$")
 _BAGLANTI = re.compile(r"\[\[([^\]|#]+)")
 
 
@@ -29,7 +30,7 @@ class Belge:
 
     @classmethod
     def coz(cls, metin: str) -> "Belge":
-        satirlar = metin.replace("\r\n", "\n").split("\n")
+        satirlar = metin.removeprefix("\ufeff").replace("\r\n", "\n").split("\n")
         if satirlar[0] != "---" or "---" not in satirlar[1:]:
             return cls({}, "\n".join(satirlar))
         bitis = satirlar.index("---", 1)
@@ -47,8 +48,10 @@ class Belge:
     def bolumler(self) -> list[tuple[str, str]]:
         """(başlık, içerik) çiftleri; ilk `##` öncesi başlıksız ("") sayılır."""
         parcalar = [("", [])]
-        for satir in self.govde.split("\n"):
-            if satir.startswith("## "):
+        satirlar = self.govde.split("\n")
+        kod = _kod_satirlari(satirlar)
+        for i, satir in enumerate(satirlar):
+            if satir.startswith("## ") and i not in kod:
                 parcalar.append((satir[3:].strip(), []))
             else:
                 parcalar[-1][1].append(satir)
@@ -85,6 +88,19 @@ class Belge:
             if satir.strip() and satir[0] not in "#<>-|":
                 return tek_satir(satir)
         return ""
+
+
+def _kod_satirlari(satirlar: list[str]) -> set[int]:
+    """Kapanmış kod bloklarının içindeki satırlar. Kapanışı unutulmuş blok belgenin kalanını yutmaz."""
+    icinde, acilis, isaret = set(), 0, ""
+    for i, satir in enumerate(satirlar):
+        m = _KOD.match(satir)
+        if m and not isaret:
+            acilis, isaret = i, m[1]
+        elif m and m[1].startswith(isaret) and not m[2].strip():
+            icinde.update(range(acilis, i))
+            isaret = ""
+    return icinde
 
 
 def bag_satiri(tur: str, hedef: str, neden: str) -> str:

@@ -19,12 +19,11 @@ from .belge import Belge
 from .depo import Depo, degistir
 from .dil import dosya_adi, katla, kisalt, tek_satir
 from .gizlilik import GizliVeri, denetle
-from .indeks import Indeks
+from .indeks import DOSYA, Indeks
 from .surum import Repo, repo_kimligi
 
 TASLAK = "Otomatik taslak:"
 OTOMATIK = ("[SYSTEM NOTIFICATION", "<task-notification", "<side-sessions-event", "<ci-monitor-event", "Tool loaded.")  # kullanıcı yazmadı
-SIRADA_EN_COK = 5  # aynı projede paralel çalışan oturumların sıradaki işleri
 YEREL_OMUR_GUN = 30  # bu kadar gündür dokunulmayan oturumun yerel durumu silinir; kasadaki kaydı kalır
 _ARAC_KLASORLERI = (".claude/", ".codex/", ".cursor/", ".sinaps/", ".git/")
 
@@ -150,6 +149,10 @@ def eskileri_sil(depo: Depo) -> int:
                 if re.fullmatch(r"[0-9a-f]{12}\.json|istemci-[0-9a-f]{20}", g.name) and g.stat().st_mtime < sinir:
                     os.unlink(g.path)
                     silinen += 1
+    for eski in depo.yerel(DOSYA).parent.glob("indeks*.db"):  # önceki sürümlerin arama dosyası
+        with contextlib.suppress(OSError):
+            if eski.name != DOSYA and eski.stat().st_mtime < sinir:
+                eski.unlink()
     return silinen
 
 
@@ -213,6 +216,8 @@ def acilis(depo: Depo, o: Oturum, uyari: str = "") -> str:
     Yalnız nerede kalındığını taşır. Konuya bağlı kararlar burada tahmin edilmez; kullanıcının iletisi
     gelince onunla ilgili olanlar eklenir (bkz. kanca.ilgililer).
     """
+    from . import zaman  # zaman da oturumu tanır; döngü burada kırılır
+
     sinir = depo.ayar["butce"]["acilis"]
     bas = f"sinaps açılış paketi · oturum {o.kimlik}"
     son = (
@@ -233,8 +238,9 @@ def acilis(depo: Depo, o: Oturum, uyari: str = "") -> str:
                 p.append(kisalt(tek_satir(d.bolum("Durum")), 600))
                 sirada = [s for s in d.bolum("Sırada").split("\n") if s.strip(" —") and f" · {o.kimlik[:8]})" not in s]
                 if sirada:
-                    p.append(("Öteki oturumlarda sırada:\n" if kendi else "Sırada:\n") + "\n".join(kisalt(s, 260) for s in sirada[:3]))
-            gunlukler = sorted((k for k in ind.hepsi("oturum", proje=o.proje) if k["yol"] != o.kayit_yolu()), key=lambda k: k["kimlik"], reverse=True)
+                    p.append(("Öteki oturumlarda sırada:\n" if kendi else "Sırada:\n") + "\n".join(kisalt(s, 260) for s in sirada[:3])
+                             + (f"\n… {len(sirada) - 3} iş daha: {kayit.durum_yolu(depo, o.proje)}" if len(sirada) > 3 else ""))
+            gunlukler = sorted((k for k in ind.hepsi("oturum", proje=o.proje) if k["yol"] != o.kayit_yolu()), key=lambda k: (k["guncel"], k["an"], k["kimlik"]), reverse=True)
             if gunlukler:
                 g = depo.oku(gunlukler[0]["yol"])
                 yapilan, takilan = tek_satir(g.bolum("Ne yapıldı")), tek_satir(g.bolum("Nerede takıldı"))
@@ -261,10 +267,12 @@ def acilis(depo: Depo, o: Oturum, uyari: str = "") -> str:
         hafiza = depo.oku(depo.yeri("hafiza")) if depo.var(depo.yeri("hafiza")) else None
         if hafiza and hafiza.govde.count("\n") > depo.ayar["butce"]["hafizaSatir"]:
             uyarilar.append(f"{depo.yeri('hafiza')} uzadı; kalıcı olanı karar ya da ders yap, gerisini sil.")
+        kararlar, dersler = ind.hepsi("karar", gecerli=True), ind.hepsi("ders", gecerli=True)
+        if hatirlatma := zaman.hatirlat(depo, len(kararlar) + len(dersler)):
+            uyarilar.append(hatirlatma)
         if uyarilar:
             bolumler.append("## Uyarılar\n\n" + "\n".join(f"- {u}" for u in uyarilar))
 
-        kararlar, dersler = ind.hepsi("karar", gecerli=True), ind.hepsi("ders", gecerli=True)
         for ad, liste in (("Son kararlar", kararlar), ("Son dersler", dersler)):
             proje_ici = [k for k in liste if o.proje and k["proje"] == o.proje][:3]
             genel = [k for k in liste if not k["proje"]][:3]
@@ -286,9 +294,12 @@ def acilis(depo: Depo, o: Oturum, uyari: str = "") -> str:
 
 def kapat(
     depo: Depo, kimlik: str, yapilan: str, siradaki: str, *, durum: str = "", takilan: str = "",
-    kararlar: list[dict] | None = None, dersler: list[dict] | None = None, taslak: bool = False,
+    kararlar: list[dict] | None = None, dersler: list[dict] | None = None, biten: list[str] | None = None, taslak: bool = False,
 ) -> dict:
-    """Oturumu kayda geçirir. Aynı kimlikle yeniden çağrılırsa aynı kaydı günceller."""
+    """Oturumu kayda geçirir. Aynı kimlikle yeniden çağrılırsa aynı kaydı günceller.
+
+    `biten`: başka oturumların sırada bekleyen, artık bitmiş işleri; satırdaki kısa kimlikle.
+    """
     o = Oturum.bul(depo, kimlik)
     yapilan, siradaki = yapilan.strip(), siradaki.strip()
     if not taslak and len(tek_satir(yapilan)) < 40:
@@ -326,7 +337,7 @@ def kapat(
     an = depo.simdi()
     b = Belge({
         "title": f"Oturum — {o.proje or 'genel'} — {o.veri['baslangic'][:16].replace('T', ' ')}", "type": "oturum", "proje": o.proje,
-        "created": o.veri["baslangic"][:10], "updated": f"{an:%Y-%m-%d}", "oturum": o.kimlik, "istemci": o.veri["istemci"],
+        "created": o.veri["baslangic"][:10], "an": an.isoformat(), "updated": f"{an:%Y-%m-%d}", "oturum": o.kimlik, "istemci": o.veri["istemci"],
         "makine": o.veri["makine"], "dal": o.veri.get("dal") or None, "ozet": kisalt(tek_satir(yapilan), 160),
     })
     fazla = [f"- … ve {len(degisen) - 40} dosya daha"] if len(degisen) > 40 else []
@@ -336,15 +347,19 @@ def kapat(
     ):
         b.bolum_koy(ad, icerik.strip() or "—")
     dosyalar = {o.kayit_yolu(): b.metin()}
-    if o.proje and not taslak:
-        yol = kayit.durum_yolu(depo, o.proje)
-        d = depo.oku(yol) if depo.var(yol) else kayit.proje_belgesi(o.proje, f"{an:%Y-%m-%d}")
-        d.ust["updated"] = f"{an:%Y-%m-%d}"
-        if durum.strip():
-            d.bolum_koy("Durum", durum)
-        d.bolum_koy("Sırada", _siraya_koy(d.bolum("Sırada"), o.kimlik[:8], f"{an:%d.%m %H:%M}", siradaki))
-        dosyalar[yol] = d.metin()
-    sha, ek = depo.yaz(dosyalar, f"sinaps: oturum · {o.proje or 'genel'}" + (" (taslak)" if taslak else ""))
+    with depo.sira():  # durum belgesini paralel oturumlar da değiştirir
+        if o.proje and not taslak:
+            yol = kayit.durum_yolu(depo, o.proje)
+            d = depo.oku(yol) if depo.var(yol) else kayit.proje_belgesi(o.proje, f"{an:%Y-%m-%d}")
+            d.ust["updated"] = f"{an:%Y-%m-%d}"
+            if durum.strip():
+                d.bolum_koy("Durum", durum)
+            sirada, bulunmayan = _siraya_koy(d.bolum("Sırada"), o.kimlik[:8], f"{an:%d.%m %H:%M}", siradaki, biten or [])
+            d.bolum_koy("Sırada", sirada)
+            dosyalar[yol] = d.metin()
+            if bulunmayan:
+                uyarilar.append(f"Sırada böyle bir iş yok: {', '.join(bulunmayan)}")
+        sha, ek = depo.yaz(dosyalar, f"sinaps: oturum · {o.proje or 'genel'}" + (" (taslak)" if taslak else ""))
     o.sakla()
 
     anlatim = katla(" ".join([yapilan, takilan, siradaki, durum]))
@@ -360,29 +375,36 @@ def kapat(
     return sonuc
 
 
-def _siraya_koy(eski: str, ben: str, an: str, siradaki: str) -> str:
-    """Her oturum yalnız kendi satırını değiştirir; paralel oturumlar birbirinin işini silmez."""
+def _siraya_koy(eski: str, ben: str, an: str, siradaki: str, biten: list[str]) -> tuple[str, list[str]]:
+    """(yeni liste, bulunamayan bitenler). Oturum kendi satırını yeniler; başkasınınki ancak bittiği söylenince düşer."""
     satirlar = [s for s in eski.split("\n") if s.startswith("- ")]
     if eski.strip(" —\n") and not satirlar:
         satirlar = ["- (önceki) " + tek_satir(eski)]
+    bulunmayan = []
+    for k in (tek_satir(str(b)).strip("()") for b in biten):
+        kalan = [s for s in satirlar if not (f" · {k[:8]})" in s or s.startswith(f"- ({k})"))] if k else satirlar
+        if len(kalan) == len(satirlar):
+            bulunmayan.append(k)
+        satirlar = kalan
     satirlar = [s for s in satirlar if f" · {ben})" not in s]
     if not re.match(r"(yok|bitti|is tamam)\b", katla(siradaki)):
         satirlar.insert(0, f"- ({an} · {ben}) {tek_satir(siradaki)}")
-    return "\n".join(satirlar[:SIRADA_EN_COK]) or "—"
+    return "\n".join(satirlar) or "—", bulunmayan
 
 
 def _projeyi_ac(depo: Depo, o: Oturum) -> None:
     repo = repo_kimligi(o.veri["cwd"])
     anahtar = repo and (repo["uzak"] or repo["ad"])
     dosyalar = {}
-    if anahtar and depo.ayar["repolar"].get(anahtar) != o.proje:
+    with depo.sira():
         ham = ayarlar.ham_oku(depo.kok)
-        ham.setdefault("repolar", {})[anahtar] = o.proje
-        dosyalar[ayarlar.DOSYA] = ayarlar.ham_metin(ham)
-    if not depo.var(kayit.durum_yolu(depo, o.proje)):
-        dosyalar[kayit.durum_yolu(depo, o.proje)] = kayit.proje_belgesi(o.proje, f"{depo.simdi():%Y-%m-%d}").metin()
-    if dosyalar:
-        depo.yaz(dosyalar, f"sinaps: proje · {o.proje}")
-        depo.ayari_yukle()
+        if anahtar and ham.get("repolar", {}).get(anahtar) != o.proje:
+            ham.setdefault("repolar", {})[anahtar] = o.proje
+            dosyalar[ayarlar.DOSYA] = ayarlar.ham_metin(ham)
+        if not depo.var(kayit.durum_yolu(depo, o.proje)):
+            dosyalar[kayit.durum_yolu(depo, o.proje)] = kayit.proje_belgesi(o.proje, f"{depo.simdi():%Y-%m-%d}").metin()
+        if dosyalar:
+            depo.yaz(dosyalar, f"sinaps: proje · {o.proje}")
+            depo.ayari_yukle()
     o.veri["projeYeni"] = False
     o.sakla()

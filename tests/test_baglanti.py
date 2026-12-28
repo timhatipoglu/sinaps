@@ -22,7 +22,7 @@ class Mcp(Zemin):
         mcp.sun(str(self.depo.kok), girdi, cikti)
         y = [json.loads(s) for s in cikti.getvalue().splitlines()]
         self.assertEqual(y[0]["result"]["protocolVersion"], "2025-03-26")
-        self.assertEqual({t["name"] for t in y[1]["result"]["tools"]}, {"baglam", "ara", "oku", "karar", "ders", "bagla", "gecersiz", "geri_al", "denetle", "kapat"})
+        self.assertEqual({t["name"] for t in y[1]["result"]["tools"]}, {"baglam", "ara", "oku", "karar", "ders", "bagla", "gecersiz", "geri_al", "denetle", "zaman", "gozden_gecir", "kapat"})
         self.assertEqual([x["error"]["code"] for x in y[2:]], [-32601, -32700])
 
     def test_akis(self):

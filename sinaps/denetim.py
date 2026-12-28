@@ -68,7 +68,7 @@ def dogrula(depo: Depo, kimlikler: list[str]) -> dict:
     """Okunup hâlâ doğru bulunan kayıtlara bugünün tarihini yazar."""
     bugun = depo.simdi().strftime("%Y-%m-%d")
     dosyalar, adlar = {}, []
-    with Indeks(depo) as ind:
+    with depo.sira(), Indeks(depo) as ind:
         for kimlik in kimlikler:
             k = kayit.bul(ind, kimlik)
             b = depo.oku(k["yol"])
@@ -76,7 +76,7 @@ def dogrula(depo: Depo, kimlikler: list[str]) -> dict:
             if b.ust.get("dogrulandi") != bugun:
                 b.ust["dogrulandi"] = bugun
                 dosyalar[k["yol"]] = b.metin()
-    sha = depo.yaz(dosyalar, f"sinaps: doğrulandı · {len(dosyalar)} kayıt")[0] if dosyalar else None
+        sha = depo.yaz(dosyalar, f"sinaps: doğrulandı · {len(dosyalar)} kayıt")[0] if dosyalar else None
     return {"dogrulandi": adlar, "commit": sha}
 
 

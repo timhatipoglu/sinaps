@@ -3,7 +3,7 @@ import json
 from tests.ortak import GEREKCE, SOZCUK, Zemin
 
 from sinaps import harita, kayit, saglik
-from sinaps.indeks import Indeks
+from sinaps.indeks import DOSYA, Indeks
 from sinaps.kayit import KayitHatasi
 
 
@@ -39,7 +39,7 @@ class Arama(Zemin):
 
     def test_bozuk_indeks_kendini_kurar(self):
         self.yaz()
-        (self.depo.kok / ".sinaps/indeks.db").write_bytes(b"bozuk" * 500)
+        (self.depo.kok / f".sinaps/{DOSYA}").write_bytes(b"bozuk" * 500)
         self.assertTrue(self.ara("fatura"))
 
     def test_kapsam_cok_tutan_sorguda_yuksek(self):

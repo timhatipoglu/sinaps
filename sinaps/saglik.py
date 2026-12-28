@@ -13,6 +13,7 @@ from .depo import Depo, degistir
 from .dil import kisalt, tek_satir
 from .indeks import KAYIT_TURLERI, Indeks
 from .oturum import TASLAK
+from .surum import adressiz
 
 GUNLUK, GUNLUK_SATIR = "hatalar.log", 50
 YEDEK_GUN = 7
@@ -23,7 +24,7 @@ def hata_yaz(depo: Depo, nerede: str, hata: object) -> None:
     with contextlib.suppress(Exception):  # günlük yazılamıyorsa asıl iş yine sürer
         yol = depo.yerel(GUNLUK)
         eski = yol.read_text(encoding="utf-8").splitlines() if yol.exists() else []
-        satir = f"{depo.simdi():%Y-%m-%d %H:%M} {nerede}: {kisalt(tek_satir(str(hata)) or type(hata).__name__, 240)}"
+        satir = f"{depo.simdi():%Y-%m-%d %H:%M} {nerede}: {kisalt(adressiz(tek_satir(str(hata))) or type(hata).__name__, 240)}"
         degistir(yol, "\n".join([*eski, satir][-GUNLUK_SATIR:]) + "\n", 0o600)
 
 
